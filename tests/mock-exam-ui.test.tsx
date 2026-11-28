@@ -13,8 +13,8 @@ import { describe, it } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { artifactRenderers } from "../components/artifacts/index.ts";
 import {
-	MAKE_MOCK_EXAM_TEXT,
 	MakeMockExamButton,
+	makeMockExamText,
 	MockExamCard,
 	MockExamDispatchCard,
 	MockGradeCard,
@@ -82,7 +82,7 @@ describe("prøveeksamen in the transcript", () => {
 		assert.equal(scanHandInText("P", "mx_a_0001", ["/a/side 1.jpg"]), 'Her er besvarelsen min på prøveeksamen «P» (eksamen-id mx_a_0001): `/a/side 1.jpg`');
 	});
 
-	it("the result card: total, grade (NTNU scale by default), points per task, comments and the løsningsforslag", () => {
+	it("the result card: total, grade (NTNU scale by default), points per task and «Se rettingen» — the details live on the review page", () => {
 		const result = computeMockExamResult(exam, [
 			{ part: "1", points: 4, comment: "Riktig.", missing: "" },
 			{ part: "2a", points: 2.5, comment: "Halvveis.", missing: "Kjerneregelen." },
@@ -93,9 +93,19 @@ describe("prøveeksamen in the transcript", () => {
 		assert.match(html, /83 %/);
 		assert.match(html, /Karakterestimat: <strong>B<\/strong>/, "83 % is a B on NTNU's default scale");
 		assert.match(html, /Oppgave 2<\/td><td[^>]*>8,5 \/ 11/);
-		assert.match(html, /Manglet: Kjerneregelen\./);
-		assert.match(html, /riktig svar: b\)/);
-		assert.ok(html.includes("HEMMELIG-LF"), "the løsningsforslag is released after grading");
+		assert.match(html, /<a data-testid="mock-grade-review"[^>]*href="\/fag\/TMA4400\/proveeksamener\/mx_ui_0001"/);
+		assert.match(html, />Se rettingen</);
+		assert.ok(!html.includes("Manglet:"), "the long list left the card");
+		assert.ok(!html.includes("HEMMELIG-LF"), "the løsningsforslag is on the review page, not the card");
+		assert.ok(!html.includes('data-testid="mock-exam-level"'), "«Som eksamen» needs no chip");
+		const harder = computeMockExamResult({ ...exam, level: "harder" }, [
+			{ part: "1", points: 4, comment: "Riktig.", missing: "" },
+			{ part: "2a", points: 5, comment: "Riktig.", missing: "" },
+			{ part: "2b", points: 6, comment: "Riktig.", missing: "" },
+		], { id: "mr_ui_0002", gradedAt: "2026-11-24T00:00:00.000Z", source: "digital", summary: "Bra." });
+		const harderHtml = renderToStaticMarkup(<MockGradeCard result={{ examId: exam.id, resultId: harder.id, result: harder }} />);
+		assert.ok(!harderHtml.includes("Karakterestimat"), "no grade on «Vanskeligere»");
+		assert.match(harderHtml, /data-testid="mock-exam-level"[^>]*>Vanskeligere</);
 		const graded = { ...result, grade: "B", gradeScaleSource: "LF" };
 		assert.match(renderToStaticMarkup(<MockGradeCard result={{ examId: exam.id, resultId: "r", result: graded }} />), /Karakterestimat: <strong>B<\/strong>/);
 		assert.match(renderToStaticMarkup(<MockGradeCard result={{ examId: exam.id, resultId: "", notes: "uleselig" }} />), /kunne ikke rettes: uleselig/);
@@ -107,11 +117,14 @@ describe("prøveeksamen in the transcript", () => {
 		assert.match(renderToStaticMarkup(<SubagentSteerCard message={message("mockGrade", { examId: "x", resultId: "", notes: "n" })} />), /data-testid="mock-grade-failed"/);
 	});
 
-	it("«Lag prøveeksamen» is a labelled top-bar button that sends a plain request", () => {
-		const html = renderToStaticMarkup(<MakeMockExamButton onClick={() => {}} />);
+	it("«Lag prøveeksamen» is a labelled top-bar menu button whose levels send a request naming the level", () => {
+		const html = renderToStaticMarkup(<MakeMockExamButton onPick={() => {}} />);
 		assert.match(html, /Lag prøveeksamen/);
 		assert.match(html, /lh-no-drag/);
-		assert.equal(MAKE_MOCK_EXAM_TEXT, "Lag en prøveeksamen for meg.");
+		assert.match(html, /aria-haspopup="menu"/);
+		assert.equal(makeMockExamText("exam"), "Lag en prøveeksamen for meg (nivå: Som eksamen).");
+		assert.equal(makeMockExamText("easier"), "Lag en prøveeksamen for meg (nivå: Lettere).");
+		assert.equal(makeMockExamText("harder"), "Lag en prøveeksamen for meg (nivå: Vanskeligere).");
 	});
 });
 

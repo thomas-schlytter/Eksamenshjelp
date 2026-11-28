@@ -22,13 +22,38 @@
 
 import { latexProblems } from "./latex-check.ts";
 
-/** What «Lag prøveeksamen» sends: the request the agent answers with mock_exam.
- *  Lives here (not in the card) so the course page needn't pull in the chat. */
-export const MAKE_MOCK_EXAM_TEXT = "Lag en prøveeksamen for meg.";
-
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export type MockExamScoring = "points" | "percent";
+
+/** The difficulty (owner, 2026-11-28): the same form and points on every
+ *  level; what changes is the scaffolding, the traps and how much the tasks
+ *  combine topics. A stored exam without a level is "exam". */
+export type MockExamLevel = "easier" | "exam" | "harder";
+
+export const MOCK_EXAM_LEVELS: readonly MockExamLevel[] = ["exam", "easier", "harder"];
+
+export const MOCK_EXAM_LEVEL_LABEL: Record<MockExamLevel, string> = {
+	easier: "Lettere",
+	exam: "Som eksamen",
+	harder: "Vanskeligere",
+};
+
+export function isMockExamLevel(value: unknown): value is MockExamLevel {
+	return value === "easier" || value === "exam" || value === "harder";
+}
+
+/** The level of a stored exam or result; absent (older ones) = "exam". */
+export function examLevel(x: { level?: MockExamLevel } | null | undefined): MockExamLevel {
+	return isMockExamLevel(x?.level) ? x.level : "exam";
+}
+
+/** What «Lag prøveeksamen» sends: the request the agent answers with
+ *  mock_exam, naming the level picked in the menu. Lives here (not in the
+ *  card) so the course page needn't pull in the chat. */
+export function makeMockExamText(level: MockExamLevel = "exam"): string {
+	return `Lag en prøveeksamen for meg (nivå: ${MOCK_EXAM_LEVEL_LABEL[level]}).`;
+}
 
 export interface MockExamOption {
 	/** "a", "b", … — what the learner picks and the key names. */
@@ -67,6 +92,10 @@ export interface MockExamTask {
 	figureSvg?: string;
 	/** Course topic ids this task examines (from the course's topic list). */
 	topicIds?: string[];
+	/** One line: the kind of task and what it asks for ("op-amp: inverterende
+	 *  forsterker, finn forsterkning og utgangsspenning"). What the next
+	 *  paper's generator reads to vary the task. Absent on older exams. */
+	taskType?: string;
 	parts: MockExamPart[];
 }
 
@@ -112,10 +141,13 @@ export interface MockExam {
 	gradeScale?: MockExamGradeScale;
 	/** Pages without the cover, set after the PDF render. */
 	pageCount?: number;
+	/** The difficulty the learner asked for; absent = "exam". Shown in the
+	 *  app only, never on the paper. */
+	level?: MockExamLevel;
 }
 
 /** What the generator submits: everything but the app-assigned fields. */
-export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount">;
+export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount" | "level">;
 
 export type PublicMockExamPart = Omit<MockExamPart, "correctOption" | "solution" | "rubric">;
 export type PublicMockExamTask = Omit<MockExamTask, "parts"> & { parts: PublicMockExamPart[] };
@@ -146,6 +178,9 @@ export interface MockExamPartGradeInput {
 	comment: string;
 	/** What was missing for full points ("" when nothing). */
 	missing: string;
+	/** Scanned hand-ins: the grader's transcription of the answer to this
+	 *  part, markdown + LaTeX ("" when nothing was written). */
+	transcript?: string;
 }
 
 export interface MockExamPartGrade {
@@ -160,6 +195,8 @@ export interface MockExamPartGrade {
 	solution: string;
 	/** Multiple choice: the correct option id, released with the result. */
 	correctOption?: string;
+	/** Scanned hand-ins: how the grader read the answer. */
+	transcript?: string;
 }
 
 export interface MockExamTaskScore {
@@ -183,7 +220,10 @@ export interface MockExamResult {
 	max: number;
 	/** 0–100, rounded to a whole percent. */
 	percent: number;
-	/** Letter grade estimate — only with a known grade scale. */
+	/** The exam's level; absent = "exam". */
+	level?: MockExamLevel;
+	/** Letter grade estimate — only on level "exam" (an easier or harder
+	 *  paper says nothing about the grade). */
 	grade?: string;
 	gradeScaleSource?: string;
 	tasks: MockExamTaskScore[];
@@ -206,6 +246,8 @@ export interface MockExamJobResult {
 	totalPoints: number;
 	/** 0–100: the multiple-choice share of the points. */
 	multipleChoicePercent: number;
+	/** Absent = "exam". */
+	level?: MockExamLevel;
 	pageCount?: number;
 	/** Absent when the PDF could not be made (the exam still exists). */
 	pdfPath?: string;
@@ -308,6 +350,7 @@ export function mockExamJobResult(exam: MockExam, pdf: { pdfPath?: string; pdfEr
 		scoring: exam.scoring,
 		totalPoints: totalPoints(exam),
 		multipleChoicePercent: multipleChoicePercent(exam),
+		...(exam.level && exam.level !== "exam" ? { level: exam.level } : {}),
 		...(exam.pageCount !== undefined ? { pageCount: exam.pageCount } : {}),
 		...(pdf.pdfPath ? { pdfPath: pdf.pdfPath } : {}),
 		...(pdf.pdfError ? { pdfError: pdf.pdfError } : {}),
@@ -340,7 +383,7 @@ function svgProblem(svg: unknown, where: string): string | null {
  * laws: unique numbering, a key for every part, sane points, a 100 % sum in
  * percent mode, a known topic for every topic id.
  */
-export function mockExamProblems(draft: MockExamDraft, opts: { topicIds?: readonly string[] } = {}): string[] {
+export function mockExamProblems(draft: MockExamDraft, opts: { topicIds?: readonly string[]; requireTaskType?: boolean } = {}): string[] {
 	const problems: string[] = [];
 	if (!isText(draft.title)) problems.push("title is empty");
 	if (draft.scoring !== "points" && draft.scoring !== "percent") problems.push('scoring must be "points" or "percent"');
@@ -360,6 +403,7 @@ export function mockExamProblems(draft: MockExamDraft, opts: { topicIds?: readon
 	for (const task of draft.tasks) {
 		const where = `task ${JSON.stringify(task.number)}`;
 		problems.push(...latexProblems(task.title, `${where} title`), ...latexProblems(task.intro, `${where} intro`));
+		if (opts.requireTaskType && !isText(task.taskType)) problems.push(`${where}: taskType is empty — one line on the kind of task and what it asks for`);
 		if (!TASK_NUMBER_PATTERN.test(task.number ?? "")) problems.push(`${where}: number must look like "1", "12" or "1.3"`);
 		if (numbers.has(task.number)) problems.push(`${where}: duplicate task number`);
 		numbers.add(task.number);
@@ -519,6 +563,7 @@ export function computeMockExamResult(
 			missing: g?.missing.trim() ?? "",
 			solution: part.solution,
 			...(part.correctOption ? { correctOption: part.correctOption } : {}),
+			...(g?.transcript?.trim() ? { transcript: g.transcript.trim() } : {}),
 		};
 	});
 	const tasks: MockExamTaskScore[] = exam.tasks.map((task) => {
@@ -538,8 +583,10 @@ export function computeMockExamResult(
 			topicTotals.set(topicId, acc);
 		}
 	}
+	const level = examLevel(exam);
 	const scale = effectiveGradeScale(exam);
-	const grade = gradeFor(percent, scale);
+	// The letter grade only on a paper like the real one (owner, 2026-11-28).
+	const grade = level === "exam" ? gradeFor(percent, scale) : undefined;
 	return {
 		id: meta.id,
 		examId: exam.id,
@@ -552,6 +599,7 @@ export function computeMockExamResult(
 		points,
 		max,
 		percent,
+		...(level !== "exam" ? { level } : {}),
 		...(grade ? { grade, gradeScaleSource: scale.source } : {}),
 		tasks,
 		parts,
@@ -571,10 +619,12 @@ export function mockExamSteerText(r: MockExamJobResult): string {
 	const pdf = r.pdfPath
 		? `The PDF (${r.pageCount !== undefined ? `${r.pageCount} pages after the cover` : "page count unknown"}) is saved at ${r.pdfPath}.`
 		: `The PDF could not be made (${r.pdfError ?? "unknown reason"}); he can still answer in the app.`;
+	const level = examLevel(r);
+	const levelLine = level === "exam" ? "" : `It is the ${level === "easier" ? "easier" : "harder"} level («${MOCK_EXAM_LEVEL_LABEL[level]}») he asked for — say so, and that its result shows points only, no grade estimate. `;
 	return (
 		`The mock exam is ready: "${r.title}" (exam id "${r.examId}") — ${r.taskCount} tasks, ${durationLabel(r.durationMinutes)}, ` +
 		`${r.scoring === "percent" ? "weighted in percent (100 % in total)" : `${r.totalPoints} points in total`}, ${r.multipleChoicePercent} % multiple choice. ` +
-		`${pdf} Its card is shown right here, with «Åpne PDF», «Svar i appen» and «Legg inn besvarelse». ` +
+		`${levelLine}${pdf} Its card is shown right here, with «Åpne PDF», «Svar i appen» and «Legg inn besvarelse». ` +
 		"Tell him in two or three sentences what the paper covers and how to take it: under exam conditions, with the time limit and only the permitted aids, " +
 		"on paper (then hand in a scan or photos) or in the app. You have NOT seen the answer key, and you give no hints, method tips or solutions to its tasks " +
 		"while he is taking it. When he hands it in (a message naming this exam id, digitally or with files), call grade_mock_exam."
@@ -591,8 +641,12 @@ export function mockGradeSteerText(r: MockGradeJobResult): string {
 	const unit = res.scoring === "percent" ? "%" : "p";
 	const lines = [
 		`The mock exam "${res.title}" (exam id "${res.examId}") is graded: ${res.points}/${res.max} ${unit} (${res.percent} %)` +
-			(res.grade ? `, grade estimate ${res.grade} (scale: ${res.gradeScaleSource})` : ", no known grade scale (percent only)") +
-			`. The result card with points per task and the løsningsforslag is shown right here. Grader summary: ${res.summary}`,
+			(res.grade
+				? `, grade estimate ${res.grade} (scale: ${res.gradeScaleSource})`
+				: examLevel(res) !== "exam"
+					? `, level «${MOCK_EXAM_LEVEL_LABEL[examLevel(res)]}» — no grade estimate on this level (percent only); don't give one`
+					: ", no known grade scale (percent only)") +
+			`. The result card with points per task is shown right here, and «Se rettingen» opens the full review page (task, his answer, the reason and the løsningsforslag per part). Grader summary: ${res.summary}`,
 		"",
 		"Per part (points / max — comment — what was missing):",
 		...res.parts.map((p) => `- ${p.key}: ${p.points}/${p.max} — ${p.comment}${p.missing ? ` — missing: ${p.missing}` : ""}`),
@@ -609,4 +663,197 @@ export function mockGradeSteerText(r: MockGradeJobResult): string {
 			"(4) Adapt the plan: tell him what you take first, then start on it.",
 	);
 	return lines.join("\n");
+}
+
+// ─── Memory: what the earlier papers held (owner, 2026-11-28) ───────────────
+
+/** The newest grading of each exam (an exam can be graded twice). */
+export function latestResultByExam(results: readonly MockExamResult[]): Map<string, MockExamResult> {
+	const latest = new Map<string, MockExamResult>();
+	for (const r of results) {
+		const seen = latest.get(r.examId);
+		if (!seen || seen.gradedAt <= r.gradedAt) latest.set(r.examId, r);
+	}
+	return latest;
+}
+
+/** One line of plain text from markdown/LaTeX: whitespace collapsed, cut. */
+function gist(text: string | undefined, max: number): string {
+	const flat = (text ?? "").replace(/\s+/g, " ").trim();
+	return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+}
+
+/** "28.11.2026" from an ISO timestamp ("" when unreadable). */
+function dayLabel(iso: string): string {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return "";
+	return `${String(d.getDate()).padStart(2, "0")}.${String(d.getMonth() + 1).padStart(2, "0")}.${d.getFullYear()}`;
+}
+
+/**
+ * THE GENERATOR'S MEMORY (model-facing): every earlier mock exam of the
+ * course, oldest first, one line per task — its topics, its task type (or,
+ * on older exams, the title and the start of the text) and the points he
+ * got. Short on purpose: it rides in every generation prompt.
+ */
+export function mockExamHistoryText(exams: readonly MockExam[], results: readonly MockExamResult[]): string {
+	if (exams.length === 0) return "";
+	const latest = latestResultByExam(results);
+	const ordered = [...exams].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	const blocks = ordered.map((exam, i) => {
+		const result = latest.get(exam.id);
+		const head = [
+			`Mock exam ${i + 1} of ${ordered.length}`,
+			dayLabel(exam.createdAt),
+			`level ${examLevel(exam)}`,
+			result ? `graded ${result.percent} %` : "not graded",
+		].filter(Boolean).join(", ");
+		const lines = exam.tasks.map((task) => {
+			const score = result?.tasks.find((t) => t.number === task.number);
+			const what = task.taskType?.trim()
+				? task.taskType.trim()
+				: gist([task.title, task.intro ?? task.parts[0]?.text].filter(Boolean).join(": "), 160);
+			const asked = task.parts.length > 1 ? ` — parts: ${task.parts.map((p) => gist(p.text, 60)).join(" | ")}` : "";
+			const topics = task.topicIds && task.topicIds.length > 0 ? ` [${task.topicIds.join(", ")}]` : "";
+			const points = score ? ` — he got ${score.points}/${score.max}` : ` — ${taskPoints(task)} ${exam.scoring === "percent" ? "%" : "p"}`;
+			return `- Task ${task.number}${topics}: ${what}${asked}${points}`;
+		});
+		return [`${head}:`, ...lines].join("\n");
+	});
+	return blocks.join("\n\n");
+}
+
+/** The course topics no earlier mock exam has examined, by relevance (3
+ *  first), in the course's own order within a relevance. */
+export function untestedTopics<T extends { id: string; weight: number }>(topics: readonly T[], exams: readonly MockExam[]): T[] {
+	const tested = new Set(exams.flatMap((e) => e.tasks.flatMap((t) => t.topicIds ?? [])));
+	return topics
+		.map((t, i) => ({ t, i }))
+		.filter(({ t }) => !tested.has(t.id))
+		.sort((a, b) => b.t.weight - a.t.weight || a.i - b.i)
+		.map(({ t }) => t);
+}
+
+// ─── The archive (owner, 2026-11-28) ─────────────────────────────────────────
+
+export type MockExamArchiveStatus = "open" | "submitted" | "graded";
+
+export interface MockExamArchiveEntry {
+	id: string;
+	title: string;
+	createdAt: string;
+	level: MockExamLevel;
+	status: MockExamArchiveStatus;
+	taskCount: number;
+	durationMinutes: number;
+	scoring: MockExamScoring;
+	totalPoints: number;
+	hasPdf: boolean;
+	/** The newest grading, when graded. */
+	result?: Pick<MockExamResult, "id" | "points" | "max" | "percent" | "grade" | "gradedAt" | "source">;
+}
+
+/**
+ * Every exam of a course with its status, newest first: «Rettet» when a
+ * result exists, «Levert, rettes» when the answers were handed in in the
+ * app but no result exists yet, else «Ikke levert».
+ */
+export function mockExamArchive(
+	exams: readonly MockExam[],
+	results: readonly MockExamResult[],
+	facts: { submitted: (examId: string) => boolean; hasPdf: (examId: string) => boolean },
+): MockExamArchiveEntry[] {
+	const latest = latestResultByExam(results);
+	return [...exams]
+		.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+		.map((exam) => {
+			const r = latest.get(exam.id);
+			return {
+				id: exam.id,
+				title: exam.title,
+				createdAt: exam.createdAt,
+				level: examLevel(exam),
+				status: r ? "graded" : facts.submitted(exam.id) ? "submitted" : "open",
+				taskCount: exam.tasks.length,
+				durationMinutes: exam.cover.durationMinutes,
+				scoring: exam.scoring,
+				totalPoints: totalPoints(exam),
+				hasPdf: facts.hasPdf(exam.id),
+				...(r
+					? { result: { id: r.id, points: r.points, max: r.max, percent: r.percent, ...(r.grade ? { grade: r.grade } : {}), gradedAt: r.gradedAt, source: r.source } }
+					: {}),
+			};
+		});
+}
+
+export interface MockExamLostPart {
+	examId: string;
+	examTitle: string;
+	createdAt: string;
+	/** partKey, e.g. "3b". */
+	key: string;
+	/** "Oppgave 3 b)". */
+	name: string;
+	points: number;
+	max: number;
+	comment: string;
+}
+
+export interface MockExamTopicLoss {
+	topicId: string;
+	/** Points lost on the parts of tasks that examine the topic. */
+	lost: number;
+	/** Points possible on those parts. */
+	max: number;
+	/** How many graded exams examined the topic. */
+	examCount: number;
+	/** The parts he lost points on, the biggest loss first. */
+	parts: MockExamLostPart[];
+}
+
+/** A topic loss with the topic's title, as the archive page shows it. */
+export type MockExamTopicLossView = MockExamTopicLoss & { title: string };
+
+/**
+ * «HER MISTER DU FLEST POENG»: per course topic, the points lost over every
+ * graded exam (the newest grading of each), counted on the parts of the
+ * tasks that examine the topic. The biggest loss first; topics with nothing
+ * lost are left out.
+ */
+export function mockExamTopicLosses(exams: readonly MockExam[], results: readonly MockExamResult[]): MockExamTopicLoss[] {
+	const latest = latestResultByExam(results);
+	const byTopic = new Map<string, MockExamTopicLoss & { exams: Set<string> }>();
+	for (const exam of exams) {
+		const result = latest.get(exam.id);
+		if (!result) continue;
+		const grades = new Map(result.parts.map((p) => [p.key, p]));
+		for (const task of exam.tasks) {
+			for (const topicId of new Set(task.topicIds ?? [])) {
+				const acc = byTopic.get(topicId) ?? { topicId, lost: 0, max: 0, examCount: 0, parts: [], exams: new Set<string>() };
+				acc.exams.add(exam.id);
+				for (const part of task.parts) {
+					const key = partKey(task, part);
+					const g = grades.get(key);
+					if (!g) continue;
+					acc.max += g.max;
+					const lost = roundPoints(g.max - g.points);
+					if (lost > 0) {
+						acc.lost += lost;
+						acc.parts.push({ examId: exam.id, examTitle: exam.title, createdAt: exam.createdAt, key, name: partName(task, part), points: g.points, max: g.max, comment: g.comment });
+					}
+				}
+				byTopic.set(topicId, acc);
+			}
+		}
+	}
+	return [...byTopic.values()]
+		.filter((t) => t.lost > 0)
+		.map(({ exams: seen, ...t }) => ({
+			...t,
+			lost: roundPoints(t.lost),
+			max: roundPoints(t.max),
+			examCount: seen.size,
+			parts: t.parts.sort((a, b) => (b.max - b.points) - (a.max - a.points) || b.createdAt.localeCompare(a.createdAt)),
+		}))
+		.sort((a, b) => b.lost - a.lost || b.lost / (b.max || 1) - a.lost / (a.max || 1));
 }

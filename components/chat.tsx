@@ -67,7 +67,7 @@ import { ThinkingCard, type PracticeThinkingData } from "@/components/practice-c
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { CourseContextCard } from "@/components/course-context-card";
 import { TopBar } from "@/components/top-bar";
-import { MAKE_MOCK_EXAM_TEXT, MakeMockExamButton } from "@/components/artifacts/mock-exam-card";
+import { makeMockExamText, MakeMockExamButton } from "@/components/artifacts/mock-exam-card";
 import { FocusControl } from "@/components/focus/focus-ui";
 import { consumePendingEndSession, FOCUS_END_SESSION_EVENT, type FocusEndSessionDetail } from "@/components/focus/focus-store";
 import type { ArtifactPartProps, JobRecord, Phase3, QuestionAnswerData, QuestionFormDraft, TurnUsage, SessionPricing } from "@/src/core";
@@ -1588,14 +1588,15 @@ export function Chat({
 					{kind === "exam" && messages.some((m) => m.parts.some((p) => p.type === "data-course-context")) && (
 						<MakeMockExamButton
 							pending={makingExam}
-							onClick={() => {
+							onPick={(level) => {
+								const text = makeMockExamText(level);
 								if (busy) {
-									void steer(MAKE_MOCK_EXAM_TEXT);
+									void steer(text);
 									return;
 								}
 								// Spins until the server has taken the request.
 								setMakingExam(true);
-								void send({ type: "text", text: MAKE_MOCK_EXAM_TEXT }, () => setMakingExam(false))
+								void send({ type: "text", text }, () => setMakingExam(false))
 									.finally(() => setMakingExam(false));
 							}}
 						/>

@@ -13,8 +13,14 @@ import { localIsoDate, normalizeCourseCode, type ChatCourseLink } from "../core/
 import { emit } from "../core/events.ts";
 import {
 	isMockExamId,
+	latestResultByExam,
+	mockExamArchive,
+	mockExamTopicLosses,
 	publicMockExam,
 	sanitizeAnswers,
+	type MockExam,
+	type MockExamArchiveEntry,
+	type MockExamTopicLossView,
 	type MockExamAnswers,
 	type MockExamResult,
 	type PublicMockExam,
@@ -49,6 +55,7 @@ export const mockExamPort: MockExamPort = {
 	saveExam: saveMockExam,
 	renderPdf: renderMockExamPdf,
 	getExam: getMockExam,
+	history: (code) => ({ exams: listMockExams(code), results: listMockExamResults(code) }),
 	answers: getMockExamAnswers,
 	// A new graded result: the fag page's score curve refetches (fase 7b).
 	saveResult: (result) => {
@@ -151,6 +158,22 @@ export function submitMockExam(rawCode: string, rawId: string, body: unknown): M
 	return { ok: true, answers };
 }
 
+/** Open a file in the system's default app (the seam or the OS opener). */
+function openFile(file: string): MockExamFailure | null {
+	try {
+		if (mockExamSeams.open) mockExamSeams.open(file);
+		else {
+			const { command, args } = openCommand(process.platform, file);
+			const child = spawn(command, args, { detached: true, stdio: "ignore" });
+			child.on("error", (err) => console.error("[mock-exam] open file:", err));
+			child.unref();
+		}
+		return null;
+	} catch (err) {
+		return fail(500, "open_failed", `Klarte ikke å åpne filen: ${err instanceof Error ? err.message : String(err)}`);
+	}
+}
+
 /** The OS command that opens a file in its default app (pure; exported for tests). */
 export function openCommand(platform: NodeJS.Platform, file: string): { command: string; args: string[] } {
 	if (platform === "darwin") return { command: "open", args: [file] };
@@ -167,18 +190,65 @@ export function openMockExamPdf(rawCode: string, rawId: string): MockExamOutcome
 	if (!found) return fail(404, "not_found", "Fant ikke prøveeksamenen.");
 	const file = mockExamPdfPath(found.code, found.exam.id);
 	if (!fs.existsSync(file)) return fail(404, "no_pdf", "PDF-en finnes ikke for denne prøveeksamenen.");
-	try {
-		if (mockExamSeams.open) mockExamSeams.open(file);
-		else {
-			const { command, args } = openCommand(process.platform, file);
-			const child = spawn(command, args, { detached: true, stdio: "ignore" });
-			child.on("error", (err) => console.error("[mock-exam] open PDF:", err));
-			child.unref();
-		}
-	} catch (err) {
-		return fail(500, "open_failed", `Klarte ikke å åpne PDF-en: ${err instanceof Error ? err.message : String(err)}`);
-	}
-	return { ok: true, path: file };
+	const failure = openFile(file);
+	return failure ?? { ok: true, path: file };
+}
+
+/** «Åpne originalfilen»: one file of a scanned hand-in, by its index in the
+ *  newest result (never a path from the browser). */
+export function openMockExamHandInFile(rawCode: string, rawId: string, index: unknown): MockExamOutcome<{ path: string }> {
+	const found = locate(rawCode, rawId);
+	if (!found) return fail(404, "not_found", "Fant ikke prøveeksamenen.");
+	const result = latestResultByExam(listMockExamResults(found.code)).get(found.exam.id);
+	const files = result?.files ?? [];
+	const i = typeof index === "number" && Number.isInteger(index) ? index : -1;
+	const file = files[i];
+	if (!file) return fail(404, "no_file", "Fant ikke filen i besvarelsen.");
+	if (!fs.existsSync(file)) return fail(404, "file_gone", "Filen finnes ikke lenger på maskinen.");
+	const failure = openFile(file);
+	return failure ?? { ok: true, path: file };
+}
+
+/** THE ARCHIVE (/fag/[code]/proveeksamener): every exam with its status,
+ *  newest first, and where he loses the most points. */
+export function getMockExamArchive(rawCode: string): MockExamOutcome<{
+	entries: MockExamArchiveEntry[];
+	losses: MockExamTopicLossView[];
+}> {
+	const code = normalizeCourseCode(rawCode);
+	if (!code) return fail(400, "invalid_code", "Ugyldig emnekode.");
+	const exams = listMockExams(code);
+	const results = listMockExamResults(code);
+	const titles = new Map((courseStore.getCourse(code)?.topics ?? []).map((t) => [t.id, t.title]));
+	return {
+		ok: true,
+		entries: mockExamArchive(exams, results, {
+			submitted: (id) => Boolean(getMockExamAnswers(code, id)?.submittedAt),
+			hasPdf: (id) => fs.existsSync(mockExamPdfPath(code, id)),
+		}),
+		losses: mockExamTopicLosses(exams, results)
+			// A topic id the course no longer has says nothing to him.
+			.filter((t) => titles.has(t.topicId))
+			.map((t) => ({ ...t, title: titles.get(t.topicId)! })),
+	};
+}
+
+/** THE REVIEW PAGE (/fag/[code]/proveeksamener/[id]): the paper WITH its
+ *  key, his answers and the newest result — only once it is graded (the key
+ *  is released with the result, as before). */
+export function getMockExamReview(rawCode: string, rawId: string): MockExamOutcome<{
+	exam: MockExam;
+	answers: MockExamAnswers | null;
+	result: MockExamResult;
+	topicTitles: Record<string, string>;
+}> {
+	const found = locate(rawCode, rawId);
+	if (!found) return fail(404, "not_found", "Fant ikke prøveeksamenen.");
+	const { code, exam } = found;
+	const result = latestResultByExam(listMockExamResults(code)).get(exam.id);
+	if (!result) return fail(409, "not_graded", "Prøveeksamenen er ikke rettet ennå.");
+	const topicTitles = Object.fromEntries((courseStore.getCourse(code)?.topics ?? []).map((t) => [t.id, t.title]));
+	return { ok: true, exam, answers: getMockExamAnswers(code, exam.id), result, topicTitles };
 }
 
 /** The course's mock exams (public facts) and every graded result. */

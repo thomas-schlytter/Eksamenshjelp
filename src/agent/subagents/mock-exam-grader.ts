@@ -31,6 +31,7 @@ export const gradeSubmitSchema = Type.Object({
 			points: Type.Number({ description: "Points awarded, from 0 to the part's maximum (halves allowed)." }),
 			comment: Type.String({ description: "One or two sentences in Norwegian: why these points (what was right, what was wrong)." }),
 			missing: Type.String({ description: 'What was missing for full points, in Norwegian — "" when nothing was.' }),
+			transcript: Type.Optional(Type.String({ description: 'SCANNED HAND-INS ONLY: the student\'s answer to this part as you read it, written out faithfully in markdown + LaTeX ($…$) — his working and his final answer, his own errors kept, nothing added. "" when he wrote nothing. Leave it out for a digital hand-in.' })),
 		}),
 	),
 	summary: Type.String({ description: "Two or three sentences in Norwegian: the overall picture — what holds, what costs the most points." }),
@@ -52,6 +53,8 @@ export const MOCK_EXAM_GRADER_INSTRUCTIONS = `You are the sensor for one NTNU mo
 ## Reading a scanned hand-in
 
 The hand-in is a list of files (PDF pages or photos). Open every file with \`read\` (PDFs: all pages; use \`pages\` to continue) and read the handwriting carefully. Map each answer to its part by the student's own numbering. If a page is unreadable, say so in the comment of the parts it would have answered and give the points you can verify.
+
+For every part, write out in \`transcript\` what he wrote, as you read it: his working and his final answer in markdown + LaTeX, his own mistakes kept, nothing corrected or added ("" when the part is blank). He sees it next to your comment, so he can tell whether you read his handwriting right.
 
 ## Submit
 
@@ -126,11 +129,16 @@ export async function runMockExamGrader(input: MockExamGraderInput, opts: MockEx
 				points: Number(g.points),
 				comment: g.comment ?? "",
 				missing: g.missing ?? "",
+				...(scan && typeof g.transcript === "string" ? { transcript: g.transcript } : {}),
 			})),
 			summary: raw.summary ?? "",
 		}),
 		validate: (value) => {
 			const problems = gradeProblems(input.exam, value.grades);
+			if (scan) {
+				const without = value.grades.filter((g) => typeof g.transcript !== "string").map((g) => g.part);
+				if (without.length > 0) problems.push(`transcript is missing for ${without.join(", ")} — write out what he wrote for every part ("" when blank)`);
+			}
 			if (!value.summary.trim()) problems.push("summary is empty");
 			return problems.length > 0 ? problems.join("; ") : null;
 		},

@@ -293,19 +293,21 @@ describe("fag page (fase 7b): the summary cards, sections, not found", () => {
 
 	it("the mock exams: a curve with dates and the change; empty offers «Lag prøveeksamen»", () => {
 		const points = [
-			{ id: "a", percent: 62, label: "02.11", gradedAt: "2026-11-02T10:00:00.000Z" },
-			{ id: "b", percent: 71, label: "12.11", gradedAt: "2026-11-12T10:00:00.000Z" },
+			{ id: "a", percent: 62, level: "exam" as const, label: "02.11", gradedAt: "2026-11-02T10:00:00.000Z" },
+			{ id: "b", percent: 71, level: "harder" as const, label: "12.11", gradedAt: "2026-11-12T10:00:00.000Z" },
 		];
-		const document = dom(<MockExamsCard points={points} loaded onMake={() => {}} />);
+		const document = dom(<MockExamsCard code="TMA4400" points={points} loaded onMake={() => {}} />);
 		assert.equal(document.querySelector('[data-testid="mock-exam-change"]')!.textContent, "+9 poeng");
-		assert.deepEqual(Array.from(document.querySelectorAll("ol li")).map((li) => li.textContent), ["02.11 · 62 %", "12.11 · 71 %"]);
+		assert.deepEqual(Array.from(document.querySelectorAll("ol li")).map((li) => li.textContent), ["02.11 · 62 %", "12.11 · 71 % · vanskeligere"]);
+		assert.equal(document.querySelector('[data-testid="mock-exams-archive-link"]')!.getAttribute("href"), "/fag/TMA4400/proveeksamener");
+		assert.equal(document.querySelectorAll("circle")[1]!.getAttribute("fill"), "var(--card)", "a harder paper is a hollow dot");
 		assert.equal(document.querySelector('svg[role="img"]')!.getAttribute("aria-label"), "Poeng fra 62 til 71 prosent");
-		const empty = dom(<MockExamsCard points={[]} loaded onMake={() => {}} />);
+		const empty = dom(<MockExamsCard code="TMA4400" points={[]} loaded onMake={() => {}} />);
 		assert.match(empty.querySelector('[data-testid="mock-exams-empty"]')!.textContent!, /Lag prøveeksamen/);
 	});
 
 	it("one mock exam shows the number, not a lone dot on an empty axis", () => {
-		const one = dom(<MockExamsCard points={[{ id: "a", percent: 74, label: "26.11", gradedAt: "2026-11-26T10:00:00.000Z" }]} loaded onMake={() => {}} />);
+		const one = dom(<MockExamsCard code="TMA4400" points={[{ id: "a", percent: 74, level: "exam", label: "26.11", gradedAt: "2026-11-26T10:00:00.000Z" }]} loaded onMake={() => {}} />);
 		assert.equal(one.querySelector('svg[role="img"]'), null);
 		const single = one.querySelector('[data-testid="mock-exam-single"]')!;
 		assert.match(single.textContent!, /74 %/);

@@ -63,6 +63,7 @@ function draft(): MockExamDraft {
 				number: "1",
 				title: "Eulers metode",
 				topicIds: ["numerikk"],
+				taskType: "Sant/usant om stabiliteten til Eulers metode",
 				parts: [{
 					label: "",
 					text: "Eulers metode er stabil for alle steglengder.",
@@ -78,6 +79,7 @@ function draft(): MockExamDraft {
 				intro: "Gitt systemet $\\dot x = -2x + u$.",
 				figureSvg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>',
 				topicIds: ["stabilitet"],
+				taskType: "Førsteordens system: overføringsfunksjon og stabilitet",
 				parts: [
 					{ label: "a", text: "Finn $\\frac{X(s)}{U(s)}$.", points: 60, solution: `${SECRET_SOLUTION} 1/(s+2)`, rubric: `${SECRET_RUBRIC} 30 for form` },
 					{ label: "b", text: "Er systemet stabilt?", points: 30, solution: `${SECRET_SOLUTION} ja`, rubric: `${SECRET_RUBRIC} begrunnelse` },
@@ -316,6 +318,7 @@ function port(over: Partial<import("../src/agent/subagents/runner.ts").MockExamP
 		getExam: store.getMockExam,
 		answers: store.getMockExamAnswers,
 		saveResult: store.saveMockExamResult,
+		history: (code: string) => ({ exams: store.listMockExams(code), results: store.listMockExamResults(code) }),
 		...over,
 	};
 }
@@ -438,6 +441,7 @@ describe("grading as a job (faux model)", () => {
 		fs.writeFileSync(scanFile, "Oppgave 1: b\nOppgave 2a: 1/(s+2)");
 		let prompt = "";
 		let readBack = "";
+		let refusal = "";
 		mockGradeModelOverride.current = fauxEngine([
 			(context) => {
 				prompt = JSON.stringify(context.messages);
@@ -447,6 +451,10 @@ describe("grading as a job (faux model)", () => {
 				readBack = JSON.stringify(context.messages.at(-1));
 				return fauxAssistantMessage([fauxToolCall("submit_grades", { grades: core.allParts(e).map(({ key }) => ({ part: key, points: 0, comment: "Uleselig.", missing: "" })), summary: "Uleselig skann." }, { id: "g2" })], { stopReason: "toolUse" });
 			},
+			(context) => {
+				refusal = JSON.stringify(context.messages.at(-1));
+				return fauxAssistantMessage([fauxToolCall("submit_grades", { grades: core.allParts(e).map(({ key }) => ({ part: key, points: 0, comment: "Uleselig.", missing: "", transcript: key === "2a" ? "$1/(s+2)$" : "" })), summary: "Uleselig skann." }, { id: "g3" })], { stopReason: "toolUse" });
+			},
 		]);
 		const scan = jobStore.createJob({ kind: "mockGrade", chatId: "c1", toolCallId: "t4", input: { code: "TTK4100", examId: e.id, files: [scanFile] } });
 		await runner.runJob(scan.id);
@@ -455,6 +463,9 @@ describe("grading as a job (faux model)", () => {
 		const last = store.listMockExamResults("TTK4100").at(-1);
 		assert.equal(last?.source, "scan");
 		assert.deepEqual(last?.files, [scanFile]);
+		assert.match(refusal, /transcript is missing for 1, 2a, 2b/, "a scan grade without the transcription is refused");
+		assert.equal(last?.parts.find((p) => p.key === "2a")?.transcript, "$1/(s+2)$", "the transcription is stored per part");
+		assert.equal(last?.parts.find((p) => p.key === "1")?.transcript, undefined, "a blank part stores no transcription");
 	});
 });
 

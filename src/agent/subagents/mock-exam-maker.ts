@@ -8,7 +8,17 @@ import { lsTool } from "../tools/ls.ts";
 import { findTool } from "../tools/find.ts";
 import { grepTool } from "../tools/grep.ts";
 import { runSubmitAgent } from "./submit-agent.ts";
-import { mockExamProblems, withSvgNamespace, type MockExamDraft } from "../../core/mock-exam.ts";
+import {
+	MOCK_EXAM_LEVEL_LABEL,
+	mockExamHistoryText,
+	mockExamProblems,
+	untestedTopics,
+	withSvgNamespace,
+	type MockExam,
+	type MockExamDraft,
+	type MockExamLevel,
+	type MockExamResult,
+} from "../../core/mock-exam.ts";
 import type { Course } from "../../core/courses.ts";
 
 /**
@@ -48,6 +58,7 @@ const taskSchema = Type.Object({
 	intro: Type.Optional(Type.String({ description: "The shared setup the parts build on (markdown + LaTeX)." })),
 	figureSvg: Type.Optional(Type.String({ description: "Optional figure for the whole task: one complete <svg>…</svg>." })),
 	topicIds: Type.Optional(Type.Array(Type.String(), { description: "The course topic ids this task examines, copied from the topic list." })),
+	taskType: Type.String({ description: 'One line in Norwegian: the kind of task and what it asks for, e.g. "Op-amp: inverterende forsterker, finn forsterkning og utgangsspenning". The next paper reads it to vary the task.' }),
 	parts: Type.Array(partSchema),
 });
 
@@ -95,6 +106,23 @@ Before you write anything, find and read the material with your tools:
 - Points: the same scale and granularity as the past papers. With scoring "percent", all parts sum to exactly 100.
 - Cover date: the course's exam date when known, else today's date, written in Norwegian ("1. desember 2026"). Duration: the real exam's.
 
+## 2b. Vary from the earlier mock exams
+
+The prompt lists every earlier mock exam he has had in this course, one line per task. A student who gets the same paper twice learns the paper, not the course, so:
+- Keep the form (the task slots, their topics and weights) exactly as the real exams have it — that never changes.
+- Inside each slot, choose a different variant than the last two mock exams used there: another subtopic of the slot's area, another task type, other questions in the parts, another system or setup. The real past exams show which variants the slot has had; draw on that range. A new story with the same skeleton (the same circuit, the same questions with new numbers) is NOT a new variant.
+- Bring in the listed topics no mock exam has examined yet, the most exam-relevant first, wherever the real exams would place them. Over a few papers he should meet the whole syllabus the real exams demand.
+- Where he lost many points on a task type before, it may come back — as a new variant of that type, never the same task.
+- Write taskType for every task: one line naming the kind of task and what it asks for.
+
+## 2c. The level
+
+The prompt states the level. Every level keeps the same form, the same number of tasks and parts and the same points; only the difficulty inside the tasks changes.
+- "exam" (Som eksamen): as hard as a typical recent paper.
+- "easier" (Lettere): the easier end of what the past papers ask. More stepwise parts that lead him through the method, plain numbers, no traps, each task on one topic.
+- "harder" (Vanskeligere): as hard as the hardest recent paper, or a little beyond. Less scaffolding (fewer intermediate steps given), tasks that combine two topics, traps a sensor would use (sign conventions, units, edge cases), questions that ask why as well as what.
+Never mention the level on the paper itself.
+
 ## 3. Figures
 
 Where the corresponding past tasks have a figure (a block diagram, a circuit, a mechanical system, a graph), draw one as SVG in figureSvg: one complete <svg> with a viewBox, black strokes on white, readable labels (font-size ≥ 12 in viewBox units), nothing clipped, every label and arrow true to the task text. No script, no external images.
@@ -111,6 +139,10 @@ export interface MockExamMakerInput {
 	course: Pick<Course, "code" | "name" | "exam" | "sources" | "topics" | "content" | "learningOutcome">;
 	/** What the learner asked for, if anything. */
 	focus?: string;
+	/** The difficulty; absent = "exam". */
+	level?: MockExamLevel;
+	/** Every earlier mock exam of the course and their gradings (the memory). */
+	history?: { exams: readonly MockExam[]; results: readonly MockExamResult[] };
 	/** YYYY-MM-DD, the learner's today. */
 	today: string;
 }
@@ -155,6 +187,16 @@ export function mockExamMakerPrompt(input: MockExamMakerInput): string {
 	lines.push("", "Topics (id — title — exam relevance 1-3 — the student's status):");
 	if (course.topics.length === 0) lines.push("- (no topic list; leave topicIds out)");
 	for (const t of course.topics) lines.push(`- [${t.id}] ${t.title} — relevance ${t.weight} — ${t.status === "unknown" ? "not assessed" : t.status}${t.statusNote ? ` (${t.statusNote})` : ""}`);
+	const level = input.level ?? "exam";
+	lines.push("", `Level: ${level} («${MOCK_EXAM_LEVEL_LABEL[level]}»)`);
+	const exams = input.history?.exams ?? [];
+	lines.push("", "Earlier mock exams in this course (vary from these, the last two above all):");
+	lines.push(exams.length === 0 ? "- (none — this is his first)" : mockExamHistoryText(exams, input.history?.results ?? []));
+	if (exams.length > 0 && course.topics.length > 0) {
+		const untested = untestedTopics(course.topics, exams);
+		lines.push("", "Topics no mock exam has examined yet (most exam-relevant first):");
+		lines.push(untested.length === 0 ? "- (none — every topic has been examined at least once)" : untested.map((t) => `- [${t.id}] ${t.title} — relevance ${t.weight}`).join("\n"));
+	}
 	lines.push("", `The student's request: ${input.focus?.trim() ? input.focus.trim() : "(none — a full mock exam like the real one)"}`);
 	lines.push("", "Read the past exams and solutions first, then submit the paper with submit_mock_exam.");
 	return lines.join("\n");
@@ -213,6 +255,7 @@ export async function runMockExamMaker(input: MockExamMakerInput, opts: MockExam
 					...(t.intro?.trim() ? { intro: t.intro } : {}),
 					...(t.figureSvg?.trim() ? { figureSvg: withSvgNamespace(t.figureSvg.trim()) } : {}),
 					...(t.topicIds && t.topicIds.length > 0 ? { topicIds: t.topicIds } : {}),
+					...(t.taskType?.trim() ? { taskType: t.taskType.trim() } : {}),
 					parts: t.parts.map((p) => ({
 						label: p.label.trim().replace(/\)$/, "").toLowerCase(),
 						text: p.text,
@@ -231,7 +274,7 @@ export async function runMockExamMaker(input: MockExamMakerInput, opts: MockExam
 			return draft;
 		},
 		validate: (draft) => {
-			const problems = mockExamProblems(draft, { topicIds });
+			const problems = mockExamProblems(draft, { topicIds, requireTaskType: true });
 			for (const task of draft.tasks) {
 				const figures: Array<[string, string | undefined]> = [
 					[`task ${task.number}`, task.figureSvg],

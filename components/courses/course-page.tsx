@@ -10,7 +10,8 @@ import { useServerEvent, useServerResync } from "@/components/server-events";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
-import { MAKE_MOCK_EXAM_TEXT } from "@/src/core";
+import { makeMockExamText, MOCK_EXAM_LEVEL_LABEL, type MockExamLevel } from "@/src/core";
+import { MakeMockExamMenu } from "@/components/mock-exams/level-menu";
 import { FlameCard } from "@/components/streak/flame-card";
 import { cn } from "@/lib/utils";
 import { courseVerdict, groupChatsByCourse, VERDICT_RULE, type CourseVerdict, type MockExamResult } from "@/src/core";
@@ -425,16 +426,19 @@ export function WorkNowCard({ topics, items, onWork, onAllTopics, onMakeTopics }
 // ─── the mock exams ──────────────────────────────────────────────────────────
 
 /** The score curve (percent per prøveeksamen) with dates and the change. */
-export function MockExamsCard({ points, loaded, busy, pending, onMake }: {
+export function MockExamsCard({ code, points, loaded, busy, pending, onMake }: {
+	code: string;
 	points: readonly MockExamPoint[];
 	/** false until the first read. */
 	loaded: boolean;
 	busy?: boolean;
 	/** «Lag prøveeksamen» was pressed and waits for the server. */
 	pending?: boolean;
-	onMake: () => void;
+	onMake: (level: MockExamLevel) => void;
 }) {
 	const change = mockExamChange(points);
+	// «Lettere» / «Vanskeligere» in the labels; a hollow dot on the curve.
+	const levelMark = (p: MockExamPoint) => (p.level === "exam" ? "" : ` · ${MOCK_EXAM_LEVEL_LABEL[p.level].toLowerCase()}`);
 	const W = 360, H = 120;
 	const x = (i: number) => 20 + (i * (W - 40)) / (points.length - 1);
 	const y = (p: number) => 104 - (p / 100) * 88;
@@ -442,17 +446,19 @@ export function MockExamsCard({ points, loaded, busy, pending, onMake }: {
 		<section data-testid="course-mock-exams" aria-labelledby="mock-exams-title" className={cn(CARD, "flex flex-col gap-2.5")}>
 			<div className="flex items-baseline justify-between gap-3">
 				<h2 id="mock-exams-title" className="font-title text-xl font-semibold tracking-tight">Prøveeksamener</h2>
-				{change && (
-					<span
-						data-testid="mock-exam-change"
-						className={cn(
-							"rounded-sm px-2.5 py-1 font-ui text-xs font-semibold",
-							change.delta > 0 ? "bg-status-green-soft text-status-green-ink" : change.delta < 0 ? "bg-status-red-soft text-status-red-ink" : "bg-muted text-muted-foreground",
-						)}
-					>
-						{change.label}
-					</span>
-				)}
+				<div className="flex shrink-0 items-center">
+					{change && (
+						<span
+							data-testid="mock-exam-change"
+							className={cn(
+								"whitespace-nowrap rounded-sm px-2.5 py-1 font-ui text-xs font-semibold",
+								change.delta > 0 ? "bg-status-green-soft text-status-green-ink" : change.delta < 0 ? "bg-status-red-soft text-status-red-ink" : "bg-muted text-muted-foreground",
+							)}
+						>
+							{change.label}
+						</span>
+					)}
+				</div>
 			</div>
 			{points.length === 0 ? (
 				<div className="flex flex-1 flex-col items-start justify-center gap-3" data-testid="mock-exams-empty">
@@ -460,10 +466,15 @@ export function MockExamsCard({ points, loaded, busy, pending, onMake }: {
 						{loaded ? "Ingen rettede prøveeksamener ennå." : "Laster …"}
 					</p>
 					{loaded && (
-						<Button variant="outline" onClick={onMake} disabled={busy} pending={pending}>
-							<SparklesIcon aria-hidden="true" />
-							Lag prøveeksamen
-						</Button>
+						<MakeMockExamMenu
+							onPick={onMake}
+							disabled={busy}
+							pending={pending}
+							size="default"
+							align="left"
+							testId="course-card-make-mock-exam"
+							icon={<SparklesIcon aria-hidden="true" />}
+						/>
 					)}
 				</div>
 			) : points.length === 1 ? (
@@ -471,7 +482,7 @@ export function MockExamsCard({ points, loaded, busy, pending, onMake }: {
 				<div className="flex flex-1 flex-col justify-center gap-1" data-testid="mock-exam-single">
 					<p className="font-title text-4xl font-semibold tabular-nums tracking-tight text-status-green-ink">{points[0]!.percent} %</p>
 					<p className="font-ui text-sm text-muted-foreground">
-						{points[0]!.label ? `Første prøveeksamen, ${points[0]!.label}.` : "Første prøveeksamen."} Ta en til, så ser du utviklingen.
+						{points[0]!.label ? `Første prøveeksamen, ${points[0]!.label}${levelMark(points[0]!)}.` : "Første prøveeksamen."} Ta en til, så ser du utviklingen.
 					</p>
 				</div>
 			) : (
@@ -498,19 +509,31 @@ export function MockExamsCard({ points, loaded, busy, pending, onMake }: {
 								cx={x(i)}
 								cy={y(p.percent)}
 								r={i === points.length - 1 ? 6 : 5}
-								fill={i === points.length - 1 ? "var(--gold)" : "var(--primary)"}
-							/>
+								fill={p.level !== "exam" ? "var(--card)" : i === points.length - 1 ? "var(--gold)" : "var(--primary)"}
+								stroke={p.level !== "exam" ? (i === points.length - 1 ? "var(--gold)" : "var(--primary)") : undefined}
+								strokeWidth={p.level !== "exam" ? 2.5 : undefined}
+							>
+								<title>{`${p.percent} %${levelMark(p)}`}</title>
+							</circle>
 						))}
 					</svg>
 					<ol className="flex justify-between font-ui text-xs text-muted-foreground">
 						{points.map((p, i) => (
 							<li key={p.id} className={cn("tabular-nums", i === points.length - 1 && "font-semibold text-status-green-ink")}>
-								{p.label ? `${p.label} · ` : ""}{p.percent} %
+								{p.label ? `${p.label} · ` : ""}{p.percent} %{levelMark(p)}
 							</li>
 						))}
 					</ol>
 				</>
 			)}
+			<Link
+				href={`/fag/${encodeURIComponent(code)}/proveeksamener`}
+				data-testid="mock-exams-archive-link"
+				className="mt-auto inline-flex items-center gap-1 self-start rounded-sm pt-1 font-ui text-sm text-muted-foreground underline-offset-4 outline-none transition-colors hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+			>
+				Alle prøveeksamener og rettinger
+				<ChevronRightIcon className="size-3.5" aria-hidden="true" />
+			</Link>
 		</section>
 	);
 }
@@ -809,9 +832,9 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 	// «Lag prøveeksamen» spins on the button that was pressed (the launcher's
 	// busy also covers a topic sent to the fag-chat).
 	const [makingExam, setMakingExam] = useState(false);
-	const makeMockExam = () => {
+	const makeMockExam = (level: MockExamLevel) => {
 		setMakingExam(true);
-		sendToCourseChat(MAKE_MOCK_EXAM_TEXT, (outcome) => {
+		sendToCourseChat(makeMockExamText(level), (outcome) => {
 			if (outcome !== "started") setMakingExam(false);
 		});
 	};
@@ -901,9 +924,15 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 							<h1 className="mt-1.5 font-title text-4xl font-semibold leading-tight tracking-tight text-balance">{course.name}</h1>
 						</div>
 						<div className="flex flex-wrap items-center gap-2.5">
-							<Button variant="outline" size="lg" onClick={makeMockExam} disabled={launcher.busy} pending={makingExam} data-testid="course-make-mock-exam">
-								Lag prøveeksamen
-							</Button>
+							<MakeMockExamMenu
+								onPick={makeMockExam}
+								disabled={launcher.busy}
+								pending={makingExam}
+								size="lg"
+								align="left"
+								testId="course-make-mock-exam"
+								icon={null}
+							/>
 							{chatGroup?.main && !launcher.busy ? (
 								<Button asChild size="lg" data-testid="course-open-chat">
 									<Link href={`/chat/${chatGroup.main.id}`}>Fortsett i fag-chatten</Link>
@@ -972,7 +1001,7 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 							onAllTopics={() => openSection("topics", true)}
 							onMakeTopics={showWizard}
 						/>
-						<MockExamsCard points={points} loaded={results !== null} busy={launcher.busy} pending={makingExam} onMake={makeMockExam} />
+						<MockExamsCard code={code} points={points} loaded={results !== null} busy={launcher.busy} pending={makingExam} onMake={makeMockExam} />
 						<FlashcardsCard code={code} view={flashcards.view} starting={startingCards} onMake={makeFlashcards} />
 					</div>
 

@@ -267,6 +267,8 @@ export interface PdfResult {
 export interface MockExamToolInput {
 	code: string;
 	focus?: string;
+	/** The difficulty (owner, 2026-11-28); absent = "exam". */
+	level?: "easier" | "exam" | "harder";
 }
 
 /** The grader's input (fase 6): no files = the digital answers given in

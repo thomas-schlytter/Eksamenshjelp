@@ -1,4 +1,4 @@
-import { flashcardMissReason, type FlashcardTopicMiss, type MockExamResult } from "@/src/core";
+import { examLevel, flashcardMissReason, type FlashcardTopicMiss, type MockExamLevel, type MockExamResult } from "@/src/core";
 import type { CourseTopic } from "./course-types";
 
 /**
@@ -60,6 +60,8 @@ export function workOnTopicText(title: string): string {
 export interface MockExamPoint {
 	id: string;
 	percent: number;
+	/** The exam's level (2026-11-28): the curve marks «Lettere» and «Vanskeligere». */
+	level: MockExamLevel;
 	/** «12.11». */
 	label: string;
 	gradedAt: string;
@@ -81,7 +83,7 @@ export function mockExamPoints(results: readonly MockExamResult[], limit = 6): M
 			const label = Number.isNaN(date.getTime())
 				? ""
 				: `${String(date.getDate()).padStart(2, "0")}.${String(date.getMonth() + 1).padStart(2, "0")}`;
-			return { id: r.id, percent: Math.max(0, Math.min(100, Math.round(r.percent))), label, gradedAt: r.gradedAt };
+			return { id: r.id, percent: Math.max(0, Math.min(100, Math.round(r.percent))), level: examLevel(r), label, gradedAt: r.gradedAt };
 		});
 }
 

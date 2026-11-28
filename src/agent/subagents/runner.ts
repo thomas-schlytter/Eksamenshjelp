@@ -38,6 +38,7 @@ import { runMockExamMaker, type MockExamMakerInput } from "./mock-exam-maker.ts"
 import { runMockExamGrader } from "./mock-exam-grader.ts";
 import {
 	computeMockExamResult,
+	isMockExamLevel,
 	mockExamJobResult,
 	type MockExam,
 	type MockExamAnswers,
@@ -91,6 +92,9 @@ export interface MockExamPort {
 	/** Print the paper beside the exam; throws with a readable reason. */
 	renderPdf(exam: MockExam): Promise<{ pdfPath: string; pageCount: number }>;
 	getExam(code: string, examId: string): MockExam | null;
+	/** Every earlier exam of the course and every graded result (the
+	 *  generator's memory). */
+	history(code: string): { exams: MockExam[]; results: MockExamResult[] };
 	answers(code: string, examId: string): MockExamAnswers | null;
 	saveResult(result: MockExamResult): void;
 }
@@ -595,10 +599,17 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		if (!port) return fail("mock exams are not wired in this build");
 		const course = code ? port.course(code) : null;
 		if (!course) return fail(`the course ${code || "(none)"} no longer exists in the app`);
+		const level = isMockExamLevel(input?.level) ? input.level : "exam";
 		try {
 			jobStore.updateJob(jobId, { activity: "leser tidligere eksamener" });
 			const draft = await runMockExamMaker(
-				{ course, ...(input?.focus ? { focus: input.focus } : {}), today: port.today() },
+				{
+					course,
+					...(input?.focus ? { focus: input.focus } : {}),
+					level,
+					history: port.history(course.code),
+					today: port.today(),
+				},
 				{
 					engine: model,
 					abortSignal: loop.abortSignal,
@@ -614,6 +625,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				code: course.code,
 				courseName: course.name,
 				createdAt: new Date().toISOString(),
+				...(level !== "exam" ? { level } : {}),
 			};
 			port.saveExam(exam);
 			jobStore.updateJob(jobId, { activity: "lager PDF" });

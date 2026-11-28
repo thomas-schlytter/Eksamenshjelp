@@ -79,6 +79,7 @@ export * from "./attachments.ts";
 export {
 	getMockExamView, saveMockExamDraft, submitMockExam, openMockExamPdf, listCourseMockExams,
 	listMockExamResults, mockExamFailureResponse, mockExamSeams,
+	getMockExamArchive, getMockExamReview, openMockExamHandInFile,
 } from "./mock-exams.ts";
 // Spørsmålskort (2026-11-26): the /api/flashcards service and the generation.
 export {

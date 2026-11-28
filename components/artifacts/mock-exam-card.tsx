@@ -1,16 +1,21 @@
 "use client";
 
 import { useContext, useRef, useState } from "react";
-import { ClipboardCheckIcon, FileTextIcon, FileUpIcon, NotebookPenIcon, PenLineIcon } from "lucide-react";
+import Link from "next/link";
+import { ArrowRightIcon, ClipboardCheckIcon, FileTextIcon, FileUpIcon, NotebookPenIcon, PenLineIcon } from "lucide-react";
 import { ChatActionsContext } from "@/components/chat";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { ANSWER_ACCEPT, answerFileDeps, filesToPaths, withAnswerPaths } from "@/components/answer-upload";
 import { MockExamAnswerView } from "@/components/mock-exam-view";
+import { LevelChip, MakeMockExamMenu } from "@/components/mock-exams/level-menu";
+import { digitalHandInText, mockExamReviewHref } from "@/components/mock-exams/links";
 import { Button } from "@/components/ui/button";
 import {
 	durationLabel,
+	examLevel,
 	pointsLabel,
+	type MockExamLevel,
 	type ArtifactPartProps,
 	type MockExamJobResult,
 	type MockExamResult,
@@ -25,9 +30,9 @@ import {
  *   MockExamCard — the delivered exam (the steer artifact): fagkode, number
  *     of tasks, duration, total points, and the three ways to take it:
  *     «Åpne PDF», «Svar i appen», «Legg inn besvarelse».
- *   MockGradeCard — the graded result: total, grade estimate when the exam
- *     carries a known scale (else percent only), points per task, and per
- *     part the comment, what was missing and the løsningsforslag.
+ *   MockGradeCard — the graded result: total, grade estimate on «Som
+ *     eksamen» (else percent only), the summary, points per task, and «Se
+ *     rettingen», which opens the review page (2026-11-28).
  */
 
 export function MockExamDispatchCard({ part }: ArtifactPartProps) {
@@ -40,22 +45,16 @@ export function MockGradeDispatchCard({ part }: ArtifactPartProps) {
 	return <DispatchCard toolCallId={part.toolCallId} kind="mockGrade" />;
 }
 
-export { MAKE_MOCK_EXAM_TEXT } from "@/src/core";
+export { makeMockExamText } from "@/src/core";
 
-/** «Lag prøveeksamen» in the fag-chat's top bar. */
-export function MakeMockExamButton({ onClick, pending = false }: { onClick: () => void; pending?: boolean }) {
-	return (
-		<Button variant="outline" size="sm" data-testid="make-mock-exam" onClick={onClick} pending={pending} className="lh-no-drag shrink-0">
-			<NotebookPenIcon aria-hidden />
-			Lag prøveeksamen
-		</Button>
-	);
+/** «Lag prøveeksamen» in the fag-chat's top bar: opens the level menu. */
+export function MakeMockExamButton({ onPick, pending = false }: { onPick: (level: MockExamLevel) => void; pending?: boolean }) {
+	return <MakeMockExamMenu onPick={onPick} pending={pending} />;
 }
 
-/** The learner's hand-in messages (what the agent reads as the hand-in). */
-export function digitalHandInText(title: string, examId: string): string {
-	return `Jeg har levert prøveeksamen «${title}» i appen (eksamen-id ${examId}). Rett den.`;
-}
+export { mockExamReviewHref };
+
+export { digitalHandInText };
 
 export function scanHandInText(title: string, examId: string, paths: readonly string[]): string {
 	return withAnswerPaths(`Her er besvarelsen min på prøveeksamen «${title}» (eksamen-id ${examId}):`, paths);
@@ -121,6 +120,7 @@ export function MockExamCard({ result }: { result: MockExamJobResult }) {
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				<NotebookPenIcon className="size-3.5" aria-hidden />
 				Prøveeksamen
+				<LevelChip level={examLevel(result)} />
 			</div>
 			<div className="font-medium">{result.title}</div>
 			<div className="mt-0.5 text-sm text-muted-foreground" data-testid="mock-exam-facts">{mockExamFacts(result)}</div>
@@ -192,6 +192,7 @@ export function MockGradeCard({ result }: { result: MockGradeJobResult }) {
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				<ClipboardCheckIcon className="size-3.5" aria-hidden />
 				Retting · {res.source === "scan" ? "skannet besvarelse" : "levert i appen"}
+				<LevelChip level={examLevel(res)} />
 			</div>
 			<div className="font-medium">{res.title}</div>
 			<div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -222,32 +223,12 @@ export function MockGradeCard({ result }: { result: MockGradeJobResult }) {
 					))}
 				</tbody>
 			</table>
-			<details className="group mt-3">
-				<summary className="cursor-pointer select-none text-xs text-muted-foreground">
-					<span className="group-open:hidden">Vis retting og løsningsforslag per deloppgave</span>
-					<span className="hidden group-open:inline">Skjul retting og løsningsforslag</span>
-				</summary>
-				<ol className="mt-2 flex flex-col gap-3">
-					{res.parts.map((p) => (
-						<li key={p.key} className="rounded-lg border p-3 text-sm" data-testid="mock-grade-part">
-							<div className="flex items-baseline justify-between gap-3">
-								<span className="font-medium">Oppgave {p.task}{p.label ? ` ${p.label})` : ""}</span>
-								<span className="tabular-nums text-muted-foreground">
-									{String(p.points).replace(".", ",")} / {String(p.max).replace(".", ",")}
-								</span>
-							</div>
-							<p className="mt-1">{p.comment}</p>
-							{p.missing && <p className="mt-1 text-muted-foreground">Manglet: {p.missing}</p>}
-							<div className="mt-2 border-t pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-								Løsningsforslag{p.correctOption ? ` · riktig svar: ${p.correctOption})` : ""}
-							</div>
-							<div className="text-sm [&_p:first-child]:mt-0 [&_p:last-child]:mb-0">
-								<MessageResponse>{p.solution}</MessageResponse>
-							</div>
-						</li>
-					))}
-				</ol>
-			</details>
+			<Button asChild variant="outline" size="sm" className="mt-3">
+				<Link href={mockExamReviewHref(res.code, res.examId)} data-testid="mock-grade-review">
+					Se rettingen
+					<ArrowRightIcon aria-hidden />
+				</Link>
+			</Button>
 		</div>
 	);
 }

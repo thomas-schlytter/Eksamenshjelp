@@ -34,6 +34,13 @@ export interface MockExamToolContext {
 }
 
 export const mockExamInputSchema = Type.Object({
+	level: Type.Optional(
+		Type.Union([Type.Literal("easier"), Type.Literal("exam"), Type.Literal("harder")], {
+			description:
+				'The difficulty he asked for: "exam" (Som eksamen — the default), "easier" (Lettere) or "harder" (Vanskeligere). ' +
+				"«Lag prøveeksamen» names it in its message («nivå: …»). Same form and points on every level.",
+		}),
+	),
 	focus: Type.Optional(
 		Type.String({
 			description:
@@ -56,7 +63,7 @@ export const gradeMockExamInputSchema = Type.Object({
 const MOCK_EXAM_DESCRIPTION =
 	"Dispatch a background agent that writes a MOCK EXAM (prøveeksamen) for this session's course: it reads the course's past exams and " +
 	"solutions itself and writes a new paper of the same form (cover, numbering, points, multiple-choice share, task types), leaning on " +
-	"the learner's red and yellow topics, with a hidden answer key, and prints it as a PDF. The learner gets a card with «Åpne PDF», " +
+	"the learner's red and yellow topics and varying from his earlier mock exams, at the level he asked for, with a hidden answer key, and prints it as a PDF. The learner gets a card with «Åpne PDF», " +
 	"«Svar i appen» and «Legg inn besvarelse». Call it when he asks for a mock exam (also via the «Lag prøveeksamen» button, which " +
 	"sends that request). The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the finished exam " +
 	"arrives later as a new message. Takes several minutes. You never see the key; do not draft tasks yourself meanwhile.";
@@ -87,7 +94,8 @@ export function mockExamTools(ctx: MockExamToolContext): Record<string, AgentToo
 		parameters: mockExamInputSchema,
 		execute: serverExecute("mock_exam", mockExamInputSchema, (input, { toolCallId }) => {
 			const focus = input.focus?.trim();
-			return dispatch(ctx, "mockExam", toolCallId, { code: ctx.code, ...(focus ? { focus } : {}) });
+			const level = input.level === "easier" || input.level === "harder" ? input.level : undefined;
+			return dispatch(ctx, "mockExam", toolCallId, { code: ctx.code, ...(focus ? { focus } : {}), ...(level ? { level } : {}) });
 		}),
 	};
 	const grade: AgentTool<typeof gradeMockExamInputSchema> = {
