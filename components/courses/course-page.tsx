@@ -426,7 +426,7 @@ export function WorkNowCard({ topics, items, onWork, onAllTopics, onMakeTopics }
 // ─── the mock exams ──────────────────────────────────────────────────────────
 
 /** The score curve (percent per prøveeksamen) with dates and the change. */
-export function MockExamsCard({ code, points, loaded, busy, pending, onMake }: {
+export function MockExamsCard({ code, points, loaded, busy, pending, onMake, onPractice }: {
 	code: string;
 	points: readonly MockExamPoint[];
 	/** false until the first read. */
@@ -435,6 +435,8 @@ export function MockExamsCard({ code, points, loaded, busy, pending, onMake }: {
 	/** «Lag prøveeksamen» was pressed and waits for the server. */
 	pending?: boolean;
 	onMake: (level: MockExamLevel) => void;
+	/** «Øvingssett …»: sends the window's request text. */
+	onPractice?: (text: string) => void;
 }) {
 	const change = mockExamChange(points);
 	// «Lettere» / «Vanskeligere» in the labels; a hollow dot on the curve.
@@ -468,6 +470,7 @@ export function MockExamsCard({ code, points, loaded, busy, pending, onMake }: {
 					{loaded && (
 						<MakeMockExamMenu
 							onPick={onMake}
+							{...(onPractice ? { practice: { code, onSend: onPractice } } : {})}
 							disabled={busy}
 							pending={pending}
 							size="default"
@@ -832,12 +835,15 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 	// «Lag prøveeksamen» spins on the button that was pressed (the launcher's
 	// busy also covers a topic sent to the fag-chat).
 	const [makingExam, setMakingExam] = useState(false);
-	const makeMockExam = (level: MockExamLevel) => {
+	const makeMockExam = (level: MockExamLevel) => makeFromText(makeMockExamText(level));
+	const makeFromText = (text: string) => {
 		setMakingExam(true);
-		sendToCourseChat(makeMockExamText(level), (outcome) => {
+		sendToCourseChat(text, (outcome) => {
 			if (outcome !== "started") setMakingExam(false);
 		});
 	};
+	// «Øvingssett …» in the same menu (2026-11-29): its window sends the text.
+	const practice = { code, onSend: makeFromText };
 	// «Lag spørsmålskort»: the server starts the job and answers at once;
 	// the card shows the waiting state until `flashcards-changed`.
 	const [startingCards, setStartingCards] = useState(false);
@@ -926,6 +932,7 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 						<div className="flex flex-wrap items-center gap-2.5">
 							<MakeMockExamMenu
 								onPick={makeMockExam}
+								practice={practice}
 								disabled={launcher.busy}
 								pending={makingExam}
 								size="lg"
@@ -1001,7 +1008,7 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 							onAllTopics={() => openSection("topics", true)}
 							onMakeTopics={showWizard}
 						/>
-						<MockExamsCard code={code} points={points} loaded={results !== null} busy={launcher.busy} pending={makingExam} onMake={makeMockExam} />
+						<MockExamsCard code={code} points={points} loaded={results !== null} busy={launcher.busy} pending={makingExam} onMake={makeMockExam} onPractice={makeFromText} />
 						<FlashcardsCard code={code} view={flashcards.view} starting={startingCards} onMake={makeFlashcards} />
 					</div>
 

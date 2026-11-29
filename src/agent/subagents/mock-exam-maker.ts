@@ -17,6 +17,7 @@ import {
 	type MockExam,
 	type MockExamDraft,
 	type MockExamLevel,
+	type MockExamPractice,
 	type MockExamResult,
 } from "../../core/mock-exam.ts";
 import type { Course } from "../../core/courses.ts";
@@ -124,6 +125,16 @@ The prompt states the level. Every level keeps the same form, the same number of
 - "harder" (Vanskeligere): as hard as the hardest recent paper, or a little beyond. Less scaffolding (fewer intermediate steps given), tasks that combine two topics, traps a sensor would use (sign conventions, units, edge cases), questions that ask why as well as what.
 Never mention the level on the paper itself.
 
+## 2d. An øvingssett (only when the prompt says "Kind: øvingssett")
+
+He asked for a short practice set on the topics he picked, not a whole paper. These rules then override 2 and 2b where they differ (the rest of 2 — no hints, the paper's point scale, the cover date — still holds):
+- 4–6 tasks, about one hour in all (cover.durationMinutes ≈ 60). Every task on one of the picked topics — set its topicIds to those ids only — and, where he wrote what he wants in particular («Spesielt»), let that steer which tasks you write (e.g. "2. ordens ODE med ulike høyresider" → several second-order ODE tasks, each with a different kind of right-hand side).
+- Each task in the style, length and point scale of the real exam tasks on that topic (the past papers show them), with the parts the real ones have. Spread the picked topics over the set; a topic he named in particular may get two tasks.
+- No multiple choice: open tasks only, worked out in full.
+- Vary from his earlier mock exams and practice sets the same way (2b): new variants, never a task he has had.
+- Title: «Øvingssett i <course code>: <the topics in a few words>». The cover is not printed, but fill it as usual (date, aids, duration).
+- The level (2c) applies the same way.
+
 ## 3. Figures
 
 Where the corresponding past tasks have a figure (a block diagram, a circuit, a mechanical system, a graph), draw one as SVG in figureSvg: one complete <svg> with a viewBox, black strokes on white, readable labels (font-size ≥ 12 in viewBox units), nothing clipped, every label and arrow true to the task text. No script, no external images.
@@ -146,6 +157,8 @@ export interface MockExamMakerInput {
 	focus?: string;
 	/** The difficulty; absent = "exam". */
 	level?: MockExamLevel;
+	/** Present = an øvingssett on these topics (owner, 2026-11-29). */
+	practice?: MockExamPractice;
 	/** Every earlier mock exam of the course and their gradings (the memory). */
 	history?: { exams: readonly MockExam[]; results: readonly MockExamResult[] };
 	/** YYYY-MM-DD, the learner's today. */
@@ -202,7 +215,14 @@ export function mockExamMakerPrompt(input: MockExamMakerInput): string {
 		lines.push("", "Topics no mock exam has examined yet (most exam-relevant first):");
 		lines.push(untested.length === 0 ? "- (none — every topic has been examined at least once)" : untested.map((t) => `- [${t.id}] ${t.title} — relevance ${t.weight}`).join("\n"));
 	}
-	lines.push("", `The student's request: ${input.focus?.trim() ? input.focus.trim() : "(none — a full mock exam like the real one)"}`);
+	if (input.practice) {
+		const picked = course.topics.filter((t) => input.practice!.topicIds.includes(t.id));
+		lines.push("", "Kind: øvingssett (see 2d) — a short practice set, not a full paper.");
+		lines.push("Picked topics (every task on one of these):");
+		lines.push(picked.length === 0 ? "- (none picked — follow his note)" : picked.map((t) => `- [${t.id}] ${t.title}`).join("\n"));
+		lines.push(`Spesielt (his note): ${input.practice.note?.trim() ? input.practice.note.trim() : "(none)"}`);
+	}
+	lines.push("", `The student's request: ${input.focus?.trim() ? input.focus.trim() : input.practice ? "(see the øvingssett above)" : "(none — a full mock exam like the real one)"}`);
 	lines.push("", "Read the past exams and solutions first, then submit the paper with submit_mock_exam.");
 	return lines.join("\n");
 }
@@ -279,7 +299,11 @@ export async function runMockExamMaker(input: MockExamMakerInput, opts: MockExam
 			return draft;
 		},
 		validate: (draft) => {
-			const problems = mockExamProblems(draft, { topicIds, requireTaskType: true });
+			const problems = mockExamProblems(draft, {
+				topicIds,
+				requireTaskType: true,
+				...(input.practice ? { practice: input.practice } : {}),
+			});
 			// INTERNKONTROLL (2026-11-29): nothing red reaches the paper or the
 			// review page — rendered the way the student sees it.
 			if (problems.length === 0) problems.push(...mockExamRenderProblems(draft));

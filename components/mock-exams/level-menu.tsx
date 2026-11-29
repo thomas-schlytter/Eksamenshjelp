@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDownIcon, NotebookPenIcon } from "lucide-react";
+import { ChevronDownIcon, ListChecksIcon, NotebookPenIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MOCK_EXAM_LEVELS, MOCK_EXAM_LEVEL_LABEL, type MockExamLevel } from "@/src/core";
+import { PracticeSetDialog } from "./practice-dialog";
 
 /**
  * «LAG PRØVEEKSAMEN» WITH A LEVEL (owner, 2026-11-28): the button opens a
  * small menu with the three levels, «Som eksamen» first; one more click
- * starts it. Used in the fag-chat's top bar and on the fag page.
+ * starts it. Used in the fag-chat's top bar and on the fag page. Given a
+ * course and `onPractice`, the menu ends with «Øvingssett …» (owner,
+ * 2026-11-29), which opens the window for a set on chosen topics.
  */
 
 export const LEVEL_HINT: Record<MockExamLevel, string> = {
@@ -27,8 +30,11 @@ export function MakeMockExamMenu({
 	testId = "make-mock-exam",
 	className,
 	icon = <NotebookPenIcon aria-hidden />,
+	practice,
 }: {
 	onPick: (level: MockExamLevel) => void;
+	/** «Øvingssett …»: the course, and what sends the request text. */
+	practice?: { code: string; onSend: (text: string) => void };
 	pending?: boolean;
 	disabled?: boolean;
 	size?: "sm" | "lg" | "default";
@@ -38,6 +44,7 @@ export function MakeMockExamMenu({
 	icon?: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
+	const [practiceOpen, setPracticeOpen] = useState(false);
 	const root = useRef<HTMLDivElement>(null);
 	const button = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
@@ -116,9 +123,54 @@ export function MakeMockExamMenu({
 							<span className="font-ui text-xs text-muted-foreground">{LEVEL_HINT[level]}</span>
 						</button>
 					))}
+					{practice && (
+						<>
+							<div role="separator" className="mx-2 my-1 border-t" />
+							<button
+								type="button"
+								role="menuitem"
+								data-testid={`${testId}-practice`}
+								className="flex w-full cursor-pointer items-start gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-accent focus-visible:bg-accent"
+								onClick={() => {
+									setOpen(false);
+									setPracticeOpen(true);
+								}}
+							>
+								<ListChecksIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+								<span className="flex min-w-0 flex-col gap-0.5">
+									<span className="font-ui text-sm font-medium">Øvingssett …</span>
+									<span className="font-ui text-xs text-muted-foreground">Bare temaene du velger. 4–6 oppgaver, ca. én time.</span>
+								</span>
+							</button>
+						</>
+					)}
 				</div>
 			)}
+			{practice && (
+				<PracticeSetDialog
+					code={practice.code}
+					open={practiceOpen}
+					onClose={() => {
+						setPracticeOpen(false);
+						button.current?.focus();
+					}}
+					onSend={practice.onSend}
+				/>
+			)}
 		</div>
+	);
+}
+
+/** «Øvingssett» as a small chip (2026-11-29): a set on chosen topics, not
+ *  a whole paper. */
+export function PracticeChip({ className }: { className?: string }) {
+	return (
+		<span
+			data-testid="mock-exam-practice"
+			className={cn("inline-flex shrink-0 items-center rounded-sm bg-gold/15 px-1.5 py-0.5 font-ui text-[11px] font-semibold uppercase tracking-wide text-foreground", className)}
+		>
+			Øvingssett
+		</span>
 	);
 }
 

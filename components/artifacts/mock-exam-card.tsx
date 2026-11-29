@@ -8,7 +8,7 @@ import { DispatchCard } from "@/components/artifacts/dispatch-card";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { ANSWER_ACCEPT, answerFileDeps, filesToPaths, withAnswerPaths } from "@/components/answer-upload";
 import { MockExamAnswerView } from "@/components/mock-exam-view";
-import { LevelChip, MakeMockExamMenu } from "@/components/mock-exams/level-menu";
+import { LevelChip, MakeMockExamMenu, PracticeChip } from "@/components/mock-exams/level-menu";
 import { digitalHandInText, mockExamReviewHref } from "@/components/mock-exams/links";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,8 +48,13 @@ export function MockGradeDispatchCard({ part }: ArtifactPartProps) {
 export { makeMockExamText } from "@/src/core";
 
 /** «Lag prøveeksamen» in the fag-chat's top bar: opens the level menu. */
-export function MakeMockExamButton({ onPick, pending = false }: { onPick: (level: MockExamLevel) => void; pending?: boolean }) {
-	return <MakeMockExamMenu onPick={onPick} pending={pending} />;
+export function MakeMockExamButton({ onPick, pending = false, practice }: {
+	onPick: (level: MockExamLevel) => void;
+	pending?: boolean;
+	/** «Øvingssett …» (2026-11-29): the course and what sends the text. */
+	practice?: { code: string; onSend: (text: string) => void };
+}) {
+	return <MakeMockExamMenu onPick={onPick} pending={pending} {...(practice ? { practice } : {})} />;
 }
 
 export { mockExamReviewHref };
@@ -119,7 +124,7 @@ export function MockExamCard({ result }: { result: MockExamJobResult }) {
 		<div className="rounded-xl border bg-card p-4 text-card-foreground" data-testid="mock-exam-card">
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				<NotebookPenIcon className="size-3.5" aria-hidden />
-				Prøveeksamen
+				{result.practice ? "Øvingssett" : "Prøveeksamen"}
 				<LevelChip level={examLevel(result)} />
 			</div>
 			<div className="font-medium">{result.title}</div>
@@ -192,6 +197,7 @@ export function MockGradeCard({ result }: { result: MockGradeJobResult }) {
 			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				<ClipboardCheckIcon className="size-3.5" aria-hidden />
 				Retting · {res.source === "scan" ? "skannet besvarelse" : "levert i appen"}
+				{res.practice && <PracticeChip />}
 				<LevelChip level={examLevel(res)} />
 			</div>
 			<div className="font-medium">{res.title}</div>

@@ -9,7 +9,7 @@ import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { examLevel, MOCK_EXAM_LEVEL_LABEL, type MockExam, type MockExamAnswers, type MockExamResult } from "@/src/core";
-import { LevelChip } from "./level-menu";
+import { LevelChip, PracticeChip } from "./level-menu";
 import { num, onlyLost, partAnchor, reviewTasks, scoreTone, taskAnchor, TONE_CLASS, type ReviewPart, type ReviewTask } from "./review-model";
 
 /**
@@ -101,6 +101,7 @@ export function MockExamReviewPage({ code, courseName, exam, answers, result, to
 						</p>
 						<div className="flex flex-wrap items-center gap-x-3 gap-y-1">
 							<h1 className="font-title text-3xl font-semibold leading-tight tracking-tight text-balance">{exam.title}</h1>
+							{result.practice && <PracticeChip />}
 							<LevelChip level={level} />
 						</div>
 						<div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
@@ -112,6 +113,8 @@ export function MockExamReviewPage({ code, courseName, exam, answers, result, to
 								<span className="font-ui text-base" data-testid="review-grade">
 									Karakterestimat <strong className="text-lg">{result.grade}</strong>
 								</span>
+							) : result.practice ? (
+								<span className="font-ui text-sm text-muted-foreground">Øvingssett: bare poeng, ingen karakter.</span>
 							) : level !== "exam" ? (
 								<span className="font-ui text-sm text-muted-foreground">
 									Ingen karakter på «{MOCK_EXAM_LEVEL_LABEL[level]}», bare poeng.

@@ -55,6 +55,51 @@ export function makeMockExamText(level: MockExamLevel = "exam"): string {
 	return `Lag en prøveeksamen for meg (nivå: ${MOCK_EXAM_LEVEL_LABEL[level]}).`;
 }
 
+/** «Øvingssett» (owner, 2026-11-29): a short set of exam-style tasks on
+ *  the topics he picked — no cover, no multiple choice, graded like a mock
+ *  exam with points only. Stored as a MockExam with `practice` set. */
+export interface MockExamPractice {
+	/** The course topics he picked (ids). Empty = the note alone decides. */
+	topicIds: string[];
+	/** «Noe spesielt?» in his own words ("2. ordens ODE med ulike høyresider"). */
+	note?: string;
+}
+
+export function isPracticeSet(x: { practice?: unknown } | null | undefined): boolean {
+	return Boolean(x?.practice);
+}
+
+/** What the «Øvingssett» window sends: the request the agent answers with
+ *  mock_exam + practice. Topic TITLES (the chat bubble is his message);
+ *  the runner resolves them to ids. */
+export function makePracticeSetText(level: MockExamLevel, topicTitles: readonly string[], note?: string): string {
+	const parts = [`Lag et øvingssett for meg (nivå: ${MOCK_EXAM_LEVEL_LABEL[level]}).`];
+	if (topicTitles.length > 0) parts.push(`Temaer: ${topicTitles.join("; ")}.`);
+	const extra = note?.trim();
+	if (extra) parts.push(`Spesielt: ${extra.replace(/[.\s]+$/, "")}.`);
+	return parts.join(" ");
+}
+
+/** The øvingssett's topics as the request named them (titles or ids) →
+ *  course topic ids. Names that match no topic go into the note, so
+ *  nothing he asked for is lost. */
+export function resolvePracticeTopics(
+	topics: ReadonlyArray<{ id: string; title: string }>,
+	request: { topics: readonly string[]; note?: string },
+): MockExamPractice {
+	const norm = (s: string) => s.toLocaleLowerCase("nb").replace(/\s+/g, " ").trim();
+	const ids: string[] = [];
+	const unmatched: string[] = [];
+	for (const name of request.topics) {
+		const hit = topics.find((t) => t.id === name.trim() || norm(t.title) === norm(name));
+		if (hit) {
+			if (!ids.includes(hit.id)) ids.push(hit.id);
+		} else if (name.trim()) unmatched.push(name.trim());
+	}
+	const note = [request.note?.trim(), unmatched.length > 0 ? `Også: ${unmatched.join("; ")}` : ""].filter(Boolean).join(" ");
+	return { topicIds: ids, ...(note ? { note } : {}) };
+}
+
 export interface MockExamOption {
 	/** "a", "b", … — what the learner picks and the key names. */
 	id: string;
@@ -144,10 +189,12 @@ export interface MockExam {
 	/** The difficulty the learner asked for; absent = "exam". Shown in the
 	 *  app only, never on the paper. */
 	level?: MockExamLevel;
+	/** Present = an øvingssett (owner, 2026-11-29), not a full mock exam. */
+	practice?: MockExamPractice;
 }
 
 /** What the generator submits: everything but the app-assigned fields. */
-export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount" | "level">;
+export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount" | "level" | "practice">;
 
 export type PublicMockExamPart = Omit<MockExamPart, "correctOption" | "solution" | "rubric">;
 export type PublicMockExamTask = Omit<MockExamTask, "parts"> & { parts: PublicMockExamPart[] };
@@ -222,8 +269,10 @@ export interface MockExamResult {
 	percent: number;
 	/** The exam's level; absent = "exam". */
 	level?: MockExamLevel;
-	/** Letter grade estimate — only on level "exam" (an easier or harder
-	 *  paper says nothing about the grade). */
+	/** An øvingssett's result: no grade, and not on the score curve. */
+	practice?: true;
+	/** Letter grade estimate — only on level "exam" of a full mock exam (an
+	 *  easier or harder paper, or an øvingssett, says nothing about it). */
 	grade?: string;
 	gradeScaleSource?: string;
 	tasks: MockExamTaskScore[];
@@ -248,6 +297,8 @@ export interface MockExamJobResult {
 	multipleChoicePercent: number;
 	/** Absent = "exam". */
 	level?: MockExamLevel;
+	/** An øvingssett (no cover, no grade). */
+	practice?: true;
 	pageCount?: number;
 	/** Absent when the PDF could not be made (the exam still exists). */
 	pdfPath?: string;
@@ -351,6 +402,7 @@ export function mockExamJobResult(exam: MockExam, pdf: { pdfPath?: string; pdfEr
 		totalPoints: totalPoints(exam),
 		multipleChoicePercent: multipleChoicePercent(exam),
 		...(exam.level && exam.level !== "exam" ? { level: exam.level } : {}),
+		...(exam.practice ? { practice: true as const } : {}),
 		...(exam.pageCount !== undefined ? { pageCount: exam.pageCount } : {}),
 		...(pdf.pdfPath ? { pdfPath: pdf.pdfPath } : {}),
 		...(pdf.pdfError ? { pdfError: pdf.pdfError } : {}),
@@ -383,7 +435,14 @@ function svgProblem(svg: unknown, where: string): string | null {
  * laws: unique numbering, a key for every part, sane points, a 100 % sum in
  * percent mode, a known topic for every topic id.
  */
-export function mockExamProblems(draft: MockExamDraft, opts: { topicIds?: readonly string[]; requireTaskType?: boolean } = {}): string[] {
+/** An øvingssett's size (owner, 2026-11-29): 4–6 tasks, about an hour. */
+export const PRACTICE_MIN_TASKS = 4;
+export const PRACTICE_MAX_TASKS = 6;
+
+export function mockExamProblems(
+	draft: MockExamDraft,
+	opts: { topicIds?: readonly string[]; requireTaskType?: boolean; practice?: MockExamPractice } = {},
+): string[] {
 	const problems: string[] = [];
 	if (!isText(draft.title)) problems.push("title is empty");
 	if (draft.scoring !== "points" && draft.scoring !== "percent") problems.push('scoring must be "points" or "percent"');
@@ -448,6 +507,7 @@ export function mockExamProblems(draft: MockExamDraft, opts: { topicIds?: readon
 			}
 		}
 	}
+	if (opts.practice) problems.push(...practiceProblems(draft, opts.practice));
 	if (draft.scoring === "percent") {
 		const sum = totalPoints(draft);
 		if (Math.abs(sum - 100) > 0.01) problems.push(`scoring is "percent" but the parts sum to ${sum} % — they must sum to exactly 100`);
@@ -518,6 +578,28 @@ export function gradeProblems(exam: MockExam, grades: readonly MockExamPartGrade
 	return problems;
 }
 
+/** The øvingssett's own rules: its size, no multiple choice, and every task
+ *  on the topics he picked (when he picked any). */
+function practiceProblems(draft: MockExamDraft, practice: MockExamPractice): string[] {
+	const problems: string[] = [];
+	const n = draft.tasks.length;
+	if (n < PRACTICE_MIN_TASKS || n > PRACTICE_MAX_TASKS) {
+		problems.push(`an øvingssett has ${PRACTICE_MIN_TASKS}–${PRACTICE_MAX_TASKS} tasks (this one has ${n})`);
+	}
+	const picked = new Set(practice.topicIds);
+	for (const task of draft.tasks) {
+		const where = `task ${JSON.stringify(task.number)}`;
+		if ((task.parts ?? []).some((p) => p.options !== undefined)) problems.push(`${where}: an øvingssett has no multiple choice — write it as an open task`);
+		if (picked.size > 0) {
+			const ids = task.topicIds ?? [];
+			if (ids.length === 0) problems.push(`${where}: topicIds is empty — name the picked topic it practises`);
+			const outside = ids.filter((id) => !picked.has(id));
+			if (outside.length > 0) problems.push(`${where}: ${outside.join(", ")} ${outside.length === 1 ? "is" : "are"} not among the topics he picked (${[...picked].join(", ")})`);
+		}
+	}
+	return problems;
+}
+
 /** NTNU's recommended percent scale (owner, 2026-11-23: the default when the
  *  course material states no scale of its own). */
 export const NTNU_DEFAULT_GRADE_SCALE: MockExamGradeScale = {
@@ -585,8 +667,9 @@ export function computeMockExamResult(
 	}
 	const level = examLevel(exam);
 	const scale = effectiveGradeScale(exam);
-	// The letter grade only on a paper like the real one (owner, 2026-11-28).
-	const grade = level === "exam" ? gradeFor(percent, scale) : undefined;
+	// The letter grade only on a paper like the real one (owner, 2026-11-28;
+	// an øvingssett is not one, 2026-11-29).
+	const grade = level === "exam" && !exam.practice ? gradeFor(percent, scale) : undefined;
 	return {
 		id: meta.id,
 		examId: exam.id,
@@ -600,6 +683,7 @@ export function computeMockExamResult(
 		max,
 		percent,
 		...(level !== "exam" ? { level } : {}),
+		...(exam.practice ? { practice: true as const } : {}),
 		...(grade ? { grade, gradeScaleSource: scale.source } : {}),
 		tasks,
 		parts,
@@ -617,10 +701,19 @@ export function mockExamSteerText(r: MockExamJobResult): string {
 		return `The mock exam could not be made: ${r.notes ?? "unknown reason"}. Tell the learner in one line, and offer to try again (a new mock_exam call, with a narrower focus if the material was the problem).`;
 	}
 	const pdf = r.pdfPath
-		? `The PDF (${r.pageCount !== undefined ? `${r.pageCount} pages after the cover` : "page count unknown"}) is saved at ${r.pdfPath}.`
+		? `The PDF (${r.pageCount !== undefined ? `${r.pageCount} pages${r.practice ? "" : " after the cover"}` : "page count unknown"}) is saved at ${r.pdfPath}.`
 		: `The PDF could not be made (${r.pdfError ?? "unknown reason"}); he can still answer in the app.`;
 	const level = examLevel(r);
 	const levelLine = level === "exam" ? "" : `It is the ${level === "easier" ? "easier" : "harder"} level («${MOCK_EXAM_LEVEL_LABEL[level]}») he asked for — say so, and that its result shows points only, no grade estimate. `;
+	if (r.practice) {
+		return (
+			`The øvingssett is ready: "${r.title}" (exam id "${r.examId}") — ${r.taskCount} tasks on the topics he picked, about ${durationLabel(r.durationMinutes)}, ` +
+			`${r.scoring === "percent" ? "weighted in percent (100 % in total)" : `${r.totalPoints} points in total`}. ${level === "exam" ? "" : `Level «${MOCK_EXAM_LEVEL_LABEL[level]}». `}` +
+			`${pdf} Its card is shown right here, with «Åpne PDF», «Svar i appen» and «Legg inn besvarelse». ` +
+			"Tell him in one or two sentences what the set covers and to work it like exam tasks, without the key; the result shows points only, no grade estimate. " +
+			"You have NOT seen the answer key, and you give no hints or solutions to its tasks while he works on it. When he hands it in (a message naming this exam id, digitally or with files), call grade_mock_exam."
+		);
+	}
 	return (
 		`The mock exam is ready: "${r.title}" (exam id "${r.examId}") — ${r.taskCount} tasks, ${durationLabel(r.durationMinutes)}, ` +
 		`${r.scoring === "percent" ? "weighted in percent (100 % in total)" : `${r.totalPoints} points in total`}, ${r.multipleChoicePercent} % multiple choice. ` +
@@ -643,9 +736,11 @@ export function mockGradeSteerText(r: MockGradeJobResult): string {
 		`The mock exam "${res.title}" (exam id "${res.examId}") is graded: ${res.points}/${res.max} ${unit} (${res.percent} %)` +
 			(res.grade
 				? `, grade estimate ${res.grade} (scale: ${res.gradeScaleSource})`
-				: examLevel(res) !== "exam"
-					? `, level «${MOCK_EXAM_LEVEL_LABEL[examLevel(res)]}» — no grade estimate on this level (percent only); don't give one`
-					: ", no known grade scale (percent only)") +
+				: res.practice
+					? ", an øvingssett on the topics he picked — no grade estimate (percent only); don't give one"
+					: examLevel(res) !== "exam"
+						? `, level «${MOCK_EXAM_LEVEL_LABEL[examLevel(res)]}» — no grade estimate on this level (percent only); don't give one`
+						: ", no known grade scale (percent only)") +
 			`. The result card with points per task is shown right here, and «Se rettingen» opens the full review page (task, his answer, the reason and the løsningsforslag per part). Grader summary: ${res.summary}`,
 		"",
 		"Per part (points / max — comment — what was missing):",
@@ -703,7 +798,7 @@ export function mockExamHistoryText(exams: readonly MockExam[], results: readonl
 	const blocks = ordered.map((exam, i) => {
 		const result = latest.get(exam.id);
 		const head = [
-			`Mock exam ${i + 1} of ${ordered.length}`,
+			`${exam.practice ? "Practice set (øvingssett)" : "Mock exam"} ${i + 1} of ${ordered.length}`,
 			dayLabel(exam.createdAt),
 			`level ${examLevel(exam)}`,
 			result ? `graded ${result.percent} %` : "not graded",
@@ -743,6 +838,8 @@ export interface MockExamArchiveEntry {
 	title: string;
 	createdAt: string;
 	level: MockExamLevel;
+	/** An øvingssett, not a full mock exam. */
+	practice: boolean;
 	status: MockExamArchiveStatus;
 	taskCount: number;
 	durationMinutes: number;
@@ -773,6 +870,7 @@ export function mockExamArchive(
 				title: exam.title,
 				createdAt: exam.createdAt,
 				level: examLevel(exam),
+				practice: isPracticeSet(exam),
 				status: r ? "graded" : facts.submitted(exam.id) ? "submitted" : "open",
 				taskCount: exam.tasks.length,
 				durationMinutes: exam.cover.durationMinutes,

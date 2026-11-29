@@ -1451,6 +1451,19 @@ export function Chat({
 		doSend();
 	};
 
+	/* «Lag prøveeksamen» / «Øvingssett» in the top bar: mid-turn the
+	 * request steers in; otherwise it is sent, and the button spins until
+	 * the server has taken it. */
+	const requestMockExam = (text: string) => {
+		if (busy) {
+			void steer(text);
+			return;
+		}
+		setMakingExam(true);
+		void send({ type: "text", text }, () => setMakingExam(false))
+			.finally(() => setMakingExam(false));
+	};
+
 	/* THE CARRIED MESSAGE (fase 2): the fag page's start box (and its
 	 * «Lag prøveeksamen») sent text into this fag-chat. Taken once on
 	 * mount and shown in the composer, then sent like Enter. An open
@@ -1618,17 +1631,8 @@ export function Chat({
 					{kind === "exam" && courseCode && (
 						<MakeMockExamButton
 							pending={makingExam}
-							onPick={(level) => {
-								const text = makeMockExamText(level);
-								if (busy) {
-									void steer(text);
-									return;
-								}
-								// Spins until the server has taken the request.
-								setMakingExam(true);
-								void send({ type: "text", text }, () => setMakingExam(false))
-									.finally(() => setMakingExam(false));
-							}}
+							onPick={(level) => requestMockExam(makeMockExamText(level))}
+							practice={{ code: courseCode, onSend: requestMockExam }}
 						/>
 					)}
 					{/* Fokus (fase 7b): the work/break timer, in a fag's chats. */}

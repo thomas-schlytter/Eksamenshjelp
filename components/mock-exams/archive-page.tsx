@@ -11,7 +11,7 @@ import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { durationLabel, makeMockExamText, pointsLabel, type MockExamArchiveEntry, type MockExamLevel, type MockExamTopicLossView } from "@/src/core";
-import { LevelChip, MakeMockExamMenu } from "./level-menu";
+import { LevelChip, MakeMockExamMenu, PracticeChip } from "./level-menu";
 import { num, partAnchor } from "./review-model";
 
 /**
@@ -77,9 +77,10 @@ export function MockExamArchivePage({ code, name, initial, initialConfigured }: 
 			onSettled?.(outcome === "started");
 		});
 	};
-	const make = (level: MockExamLevel) => {
+	const make = (level: MockExamLevel) => makeFromText(makeMockExamText(level));
+	const makeFromText = (text: string) => {
 		setMaking(true);
-		sendToCourseChat(makeMockExamText(level), (started) => {
+		sendToCourseChat(text, (started) => {
 			if (!started) setMaking(false);
 		});
 	};
@@ -118,7 +119,7 @@ export function MockExamArchivePage({ code, name, initial, initialConfigured }: 
 							<p className="font-ui text-[11px] font-semibold uppercase tracking-widest text-muted-foreground tabular-nums">{code} · {name}</p>
 							<h1 className="mt-1.5 font-title text-3xl font-semibold leading-tight tracking-tight">Prøveeksamener</h1>
 						</div>
-						<MakeMockExamMenu onPick={make} disabled={launcher.busy} pending={making} size="default" testId="archive-make-mock-exam" />
+						<MakeMockExamMenu onPick={make} practice={{ code, onSend: makeFromText }} disabled={launcher.busy} pending={making} size="default" testId="archive-make-mock-exam" />
 					</header>
 
 					<div role="alert" className="empty:hidden">
@@ -141,7 +142,7 @@ export function MockExamArchivePage({ code, name, initial, initialConfigured }: 
 						<section className={cn(CARD, "flex flex-col gap-3")} aria-labelledby="losses-title" data-testid="archive-losses">
 							<div>
 								<h2 id="losses-title" className={SECTION_TITLE}>Her mister du flest poeng</h2>
-								<p className="mt-1 font-ui text-sm text-muted-foreground">Over alle rettede prøveeksamener. Trykk på et tema for å se deloppgavene.</p>
+								<p className="mt-1 font-ui text-sm text-muted-foreground">Over alle rettede prøveeksamener og øvingssett. Trykk på et tema for å se deloppgavene.</p>
 							</div>
 							<ol className="flex flex-col">
 								{losses.map((loss) => (
@@ -255,6 +256,7 @@ function EntryRow({ code, entry, onAnswer, onOpenPdf }: {
 					<span className={cn("rounded-sm px-1.5 py-0.5 font-ui text-[11px] font-semibold uppercase tracking-wide", status.className)} data-testid="archive-status">
 						{status.label}
 					</span>
+					{entry.practice && <PracticeChip />}
 					<LevelChip level={entry.level} />
 					<span className="font-ui text-xs text-muted-foreground">{shortDate(entry.createdAt)}</span>
 				</div>

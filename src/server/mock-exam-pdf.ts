@@ -49,6 +49,13 @@ export async function renderMockExamPdf(exam: MockExam): Promise<{ pdfPath: stri
 	const footerTemplate = mockExamFooterTemplate(pub);
 	const first = await printHtmlToPdf(mockExamHtml(pub, { katexCss }), { footerTemplate });
 	assertPdf(first);
+	// An øvingssett has no cover (2026-11-29): one pass, every page counts.
+	if (exam.practice) {
+		const pages = await pdfPageCount(first);
+		const pdfPath = saveMockExamPdf(exam.code, exam.id, first);
+		saveMockExam({ ...exam, pageCount: pages });
+		return { pdfPath, pageCount: pages };
+	}
 	const withoutCover = Math.max(0, (await pdfPageCount(first)) - 1);
 	// The count is digits on one cover line: the second pass cannot reflow
 	// the task pages, only fill in the number.

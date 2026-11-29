@@ -39,6 +39,7 @@ import { runMockExamGrader } from "./mock-exam-grader.ts";
 import {
 	computeMockExamResult,
 	isMockExamLevel,
+	resolvePracticeTopics,
 	mockExamJobResult,
 	type MockExam,
 	type MockExamAnswers,
@@ -600,12 +601,16 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		const course = code ? port.course(code) : null;
 		if (!course) return fail(`the course ${code || "(none)"} no longer exists in the app`);
 		const level = isMockExamLevel(input?.level) ? input.level : "exam";
+		const practice = input?.practice && Array.isArray(input.practice.topics)
+			? resolvePracticeTopics(course.topics ?? [], input.practice)
+			: undefined;
 		try {
 			jobStore.updateJob(jobId, { activity: "leser tidligere eksamener" });
 			const draft = await runMockExamMaker(
 				{
 					course,
 					...(input?.focus ? { focus: input.focus } : {}),
+					...(practice ? { practice } : {}),
 					level,
 					history: port.history(course.code),
 					today: port.today(),
@@ -626,6 +631,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				courseName: course.name,
 				createdAt: new Date().toISOString(),
 				...(level !== "exam" ? { level } : {}),
+				...(practice ? { practice } : {}),
 			};
 			port.saveExam(exam);
 			jobStore.updateJob(jobId, { activity: "lager PDF" });

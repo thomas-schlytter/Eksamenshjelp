@@ -48,6 +48,21 @@ export const mockExamInputSchema = Type.Object({
 				"Leave it out for an ordinary full mock exam — the generator already weights his red and yellow topics.",
 		}),
 	),
+	practice: Type.Optional(
+		Type.Object(
+			{
+				topics: Type.Array(Type.String(), {
+					description: "The topics he picked, exactly as the request names them («Temaer: A; B» → [\"A\", \"B\"]). Course topic ids also work.",
+				}),
+				note: Type.Optional(Type.String({ description: "«Spesielt: …» — what he wants to practise in particular, in his words." })),
+			},
+			{
+				description:
+					"Set ONLY for an ØVINGSSETT («Lag et øvingssett for meg …»): a short set of 4–6 exam-style tasks on just these topics, " +
+					"no cover, no multiple choice, points only. Leave it out for a mock exam.",
+			},
+		),
+	),
 });
 
 export const gradeMockExamInputSchema = Type.Object({
@@ -65,7 +80,8 @@ const MOCK_EXAM_DESCRIPTION =
 	"solutions itself and writes a new paper of the same form (cover, numbering, points, multiple-choice share, task types), leaning on " +
 	"the learner's red and yellow topics and varying from his earlier mock exams, at the level he asked for, with a hidden answer key, and prints it as a PDF. The learner gets a card with «Åpne PDF», " +
 	"«Svar i appen» and «Legg inn besvarelse». Call it when he asks for a mock exam (also via the «Lag prøveeksamen» button, which " +
-	"sends that request). The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the finished exam " +
+	"sends that request). For an ØVINGSSETT («Lag et øvingssett for meg …», from the «Øvingssett» window) pass `practice` with the topics " +
+	"and the note from his message: the same agent then writes 4–6 tasks on just those topics. The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the finished exam " +
 	"arrives later as a new message. Takes several minutes. You never see the key; do not draft tasks yourself meanwhile.";
 
 const GRADE_DESCRIPTION =
@@ -95,7 +111,15 @@ export function mockExamTools(ctx: MockExamToolContext): Record<string, AgentToo
 		execute: serverExecute("mock_exam", mockExamInputSchema, (input, { toolCallId }) => {
 			const focus = input.focus?.trim();
 			const level = input.level === "easier" || input.level === "harder" ? input.level : undefined;
-			return dispatch(ctx, "mockExam", toolCallId, { code: ctx.code, ...(focus ? { focus } : {}), ...(level ? { level } : {}) });
+			const topics = (input.practice?.topics ?? []).map((t) => t.trim()).filter(Boolean);
+			const note = input.practice?.note?.trim();
+			const practice = input.practice && (topics.length > 0 || note) ? { topics, ...(note ? { note } : {}) } : undefined;
+			return dispatch(ctx, "mockExam", toolCallId, {
+				code: ctx.code,
+				...(focus ? { focus } : {}),
+				...(level ? { level } : {}),
+				...(practice ? { practice } : {}),
+			});
 		}),
 	};
 	const grade: AgentTool<typeof gradeMockExamInputSchema> = {

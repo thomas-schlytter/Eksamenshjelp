@@ -137,6 +137,9 @@ body { font-family: "Times New Roman", Times, serif; font-size: 11.5pt; line-hei
 .cover dd { margin: 0; }
 .cover .info { margin-top: 8mm; }
 .cover .info p { margin: 0 0 2mm 0; }
+.practice-head { margin: 0 0 8mm 0; }
+.practice-head h1 { font-size: 15pt; font-weight: bold; margin: 0 0 1.5mm 0; }
+.practice-head p { font-size: 10pt; font-style: italic; margin: 0; }
 .task { margin: 0 0 9mm 0; }
 .task h2 { font-size: 13pt; font-weight: bold; margin: 0 0 3mm 0; break-after: avoid; }
 .part { margin: 0 0 4mm 0; }
@@ -178,7 +181,13 @@ export function mockExamHtml(exam: PublicMockExam, opts: MockExamHtmlOptions): s
 		[exam.scoring === "percent" ? "Vekting:" : "Totalt antall poeng:", exam.scoring === "percent" ? "Vektingen står ved hver oppgave (sum 100 %)" : String(totalPoints(exam)).replace(".", ",")],
 		["Antall sider (uten forside):", opts.pageCount !== undefined ? String(opts.pageCount) : "–"],
 	];
-	const coverHtml = `
+	// An øvingssett (2026-11-29) has no cover: a short head on the first page.
+	const practiceHead = exam.practice
+		? `<header class="practice-head"><h1>${escapeHtml(exam.title)}</h1><p>Øvingssett, laget i Eksamenshjelp · ca. ${escapeHtml(durationLabel(cover.durationMinutes))} · ${escapeHtml(
+				exam.scoring === "percent" ? "vektingen står ved hver oppgave" : `${String(totalPoints(exam)).replace(".", ",")} poeng`,
+			)}</p></header>`
+		: "";
+	const coverHtml = exam.practice ? practiceHead : `
 <section class="cover">
 <p class="inst">Norges teknisk-naturvitenskapelige universitet</p>
 <h1>Eksamensoppgave i ${escapeHtml(exam.code)} ${escapeHtml(exam.courseName)}</h1>

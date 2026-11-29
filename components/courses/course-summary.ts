@@ -68,10 +68,13 @@ export interface MockExamPoint {
 }
 
 /** The score curve: the newest grading per prøveeksamen, oldest first,
- *  at most `limit` points (the newest ones). */
+ *  at most `limit` points (the newest ones). Øvingssett stay off it
+ *  (owner, 2026-11-29): a set of weak topics is not comparable with a
+ *  whole paper. */
 export function mockExamPoints(results: readonly MockExamResult[], limit = 6): MockExamPoint[] {
 	const latest = new Map<string, MockExamResult>();
 	for (const r of results) {
+		if (r.practice) continue;
 		const seen = latest.get(r.examId);
 		if (!seen || seen.gradedAt <= r.gradedAt) latest.set(r.examId, r);
 	}
