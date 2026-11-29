@@ -210,7 +210,11 @@ export function MockGradeCard({ result }: { result: MockGradeJobResult }) {
 					</span>
 				)}
 			</div>
-			{res.summary && <p className="mt-2 text-sm text-muted-foreground">{res.summary}</p>}
+			{res.summary && (
+				<div className="mt-2 text-sm text-muted-foreground [&_p:first-child]:mt-0 [&_p:last-child]:mb-0">
+					<MessageResponse>{res.summary}</MessageResponse>
+				</div>
+			)}
 			<table className="mt-3 w-full text-sm" data-testid="mock-grade-tasks">
 				<thead>
 					<tr className="border-b text-left text-xs text-muted-foreground">

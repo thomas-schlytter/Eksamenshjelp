@@ -121,7 +121,11 @@ export function MockExamReviewPage({ code, courseName, exam, answers, result, to
 								</span>
 							) : null}
 						</div>
-						{result.summary && <p className="max-w-3xl font-ui text-base text-muted-foreground">{result.summary}</p>}
+						{result.summary && (
+							<div className="max-w-3xl text-base text-muted-foreground [&_p:first-child]:mt-0 [&_p:last-child]:mb-0" data-testid="review-summary">
+								<MessageResponse>{result.summary}</MessageResponse>
+							</div>
+						)}
 						<p className="font-ui text-xs text-muted-foreground">
 							{result.source === "scan" ? "Levert som skannet besvarelse" : "Levert i appen"} · rettet {dateLabel(result.gradedAt)}
 						</p>
@@ -297,12 +301,13 @@ function PartBlock({ review, single, unit, files, onOpenFile }: {
 
 			<div className="flex flex-col gap-1.5 border-t pt-4">
 				<p className={SECTION_LABEL}>Retting</p>
-				<p className="text-sm">{grade?.comment || "Ingen begrunnelse."}</p>
+				<div className={PROSE} data-testid="review-comment">
+					<MessageResponse>{grade?.comment || "Ingen begrunnelse."}</MessageResponse>
+				</div>
 				{grade?.missing && (
-					<p className="text-sm">
-						<span className="font-medium">Manglet: </span>
-						{grade.missing}
-					</p>
+					<div className={PROSE} data-testid="review-missing">
+						<MessageResponse>{`**Manglet:** ${grade.missing}`}</MessageResponse>
+					</div>
 				)}
 			</div>
 

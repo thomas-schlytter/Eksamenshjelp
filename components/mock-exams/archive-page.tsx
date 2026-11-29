@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRightIcon, ChevronRightIcon, FileTextIcon, PenLineIcon, XIcon } from "lucide-react";
 import { digitalHandInText, mockExamReviewHref } from "./links";
 import { LauncherSetupDialog, useSessionLauncher } from "@/components/courses/session-launcher";
+import { MessageResponse } from "@/components/ai-elements/message";
 import { MockExamAnswerView } from "@/components/mock-exam-view";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { TopBar } from "@/components/top-bar";
@@ -231,7 +232,11 @@ function LossRow({ code, loss }: { code: string; loss: MockExamTopicLossView }) 
 									<span className="tabular-nums text-muted-foreground">{num(p.points)} / {num(p.max)}</span>
 									<span className="text-xs text-muted-foreground">· {shortDate(p.createdAt)}</span>
 								</span>
-								{p.comment && <span className="line-clamp-2 text-sm text-muted-foreground">{p.comment}</span>}
+								{p.comment && (
+									<div className="line-clamp-2 text-sm text-muted-foreground [&_p]:m-0 [&_p]:inline">
+										<MessageResponse>{p.comment}</MessageResponse>
+									</div>
+								)}
 							</Link>
 						</li>
 					))}

@@ -260,6 +260,24 @@ describe("the review page", () => {
 		assert.deepEqual(scanTasks[0]!.parts.map((p) => p.answer), [{ kind: "scan", transcript: null }, { kind: "scan", transcript: "$0{,}5$ V" }]);
 	});
 
+	it("typesets the math in the retting: the comment, «Manglet» and the summary", () => {
+		const a = exam("mx_rev_0005", "2026-11-20T10:00:00.000Z");
+		const base = graded(a, grades(4, 10, 0), "2026-11-21T10:00:00.000Z", "mr_rev_0005");
+		const result = {
+			...base,
+			summary: "Godt på $LU$-faktorisering.",
+			parts: base.parts.map((p) => (p.key === "1a" ? { ...p, comment: "$\\det A = -16$ fra $U$ er riktig.", missing: "Du måtte skrive at $\\det A \\neq 0$." } : p)),
+		};
+		const html = renderToStaticMarkup(
+			<MockExamReviewPage code="TTT4203" courseName="Elektronikk" exam={a} answers={null} result={result} topicTitles={{}} />,
+		);
+		const section = (id: string) => html.slice(html.indexOf(`data-testid="${id}"`)).split('data-testid="')[1]!;
+		for (const id of ["review-comment", "review-missing", "review-summary"]) {
+			assert.match(section(id), /class="katex"/, `${id} is typeset`);
+			assert.ok(!/\$[^$]+\$/.test(section(id).replace(/<annotation[\s\S]*?<\/annotation>/g, "")), `${id} has no raw $…$`);
+		}
+	});
+
 	it("renders per part the task, his answer, the points with the reason, the løsningsforslag and the folded retteveiledning", () => {
 		const a = exam("mx_rev_0004", "2026-11-20T10:00:00.000Z", { level: "harder" });
 		const result = graded(a, grades(4, 10, 0), "2026-11-21T10:00:00.000Z", "mr_rev_0004");
@@ -279,7 +297,7 @@ describe("the review page", () => {
 		assert.match(html, /data-testid="review-answer"/);
 		assert.match(html, /Jeg fikk/);
 		assert.match(html, /Kommentar 1a\./);
-		assert.match(html, /Manglet: <\/span>Fortegnet\./);
+		assert.match(html, /<strong[^>]*>Manglet:<\/strong> Fortegnet\./);
 		assert.match(html, /LF-1a/);
 		assert.match(html, /<details[^>]*><summary[^>]*>Slik ble det rettet<\/summary>/);
 		assert.match(html, /RV-1a/);
