@@ -4,6 +4,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { PiEngine } from "../models.ts";
 import { createReadTool } from "../tools/read.ts";
 import { runSubmitAgent } from "./submit-agent.ts";
+import { latexProblems } from "../../core/latex-check.ts";
+import { renderedLatexProblems } from "../../core/mock-exam-html.ts";
 import {
 	answersText,
 	gradeProblems,
@@ -55,6 +57,10 @@ export const MOCK_EXAM_GRADER_INSTRUCTIONS = `You are the sensor for one NTNU mo
 The hand-in is a list of files (PDF pages or photos). Open every file with \`read\` (PDFs: all pages; use \`pages\` to continue) and read the handwriting carefully. Map each answer to its part by the student's own numbering. If a page is unreadable, say so in the comment of the parts it would have answered and give the points you can verify.
 
 For every part, write out in \`transcript\` what he wrote, as you read it: his working and his final answer in markdown + LaTeX, his own mistakes kept, nothing corrected or added ("" when the part is blank). He sees it next to your comment, so he can tell whether you read his handwriting right.
+
+## Math
+
+Comments, missing, transcripts and the summary render as markdown with KaTeX on his review page. Inline: $…$. Display math is three lines — $$ alone on a line, the formula, $$ alone on a line. Any formula that would show as red source is sent back to you to fix.
 
 ## Submit
 
@@ -108,6 +114,22 @@ export function mockExamGraderPrompt(input: MockExamGraderInput): string {
 	return parts.join("\n");
 }
 
+/** Source and rendered LaTeX problems in every text the review page shows. */
+export function gradeLatexProblems(value: MockExamGrades): string[] {
+	const fields: Array<[string | undefined, string]> = [
+		...value.grades.flatMap((g): Array<[string | undefined, string]> => [
+			[g.comment, `part ${g.part} comment`],
+			[g.missing, `part ${g.part} missing`],
+			[g.transcript, `part ${g.part} transcript`],
+		]),
+		[value.summary, "summary"],
+	];
+	return fields.flatMap(([text, where]) => {
+		const source = latexProblems(text, where);
+		return source.length > 0 ? source : renderedLatexProblems(text, where);
+	});
+}
+
 export interface MockExamGrades {
 	grades: MockExamPartGradeInput[];
 	summary: string;
@@ -140,6 +162,9 @@ export async function runMockExamGrader(input: MockExamGraderInput, opts: MockEx
 				if (without.length > 0) problems.push(`transcript is missing for ${without.join(", ")} — write out what he wrote for every part ("" when blank)`);
 			}
 			if (!value.summary.trim()) problems.push("summary is empty");
+			// INTERNKONTROLL (2026-11-29): the review page shows these as
+			// Markdown + math — nothing may render red.
+			problems.push(...gradeLatexProblems(value));
 			return problems.length > 0 ? problems.join("; ") : null;
 		},
 		systemPrompt: MOCK_EXAM_GRADER_INSTRUCTIONS,

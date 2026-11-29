@@ -20,6 +20,7 @@ import {
 	type MockExamResult,
 } from "../../core/mock-exam.ts";
 import type { Course } from "../../core/courses.ts";
+import { mockExamRenderProblems } from "../../core/mock-exam-html.ts";
 
 /**
  * THE PRØVEEKSAMEN GENERATOR (fase 6): a background sub-agent that reads the
@@ -43,7 +44,7 @@ const optionSchema = Type.Object({
 
 const partSchema = Type.Object({
 	label: Type.String({ description: 'Part letter: "a", "b", … — "" only when the task has exactly one unlettered part.' }),
-	text: Type.String({ description: "The part's task text exactly as on the paper: markdown + LaTeX ($…$ inline, $$…$$ display). No hints unless the past papers print a «Vink» like it." }),
+	text: Type.String({ description: "The part's task text exactly as on the paper: markdown + LaTeX ($…$ inline; display: $$ alone on a line, the formula, $$ alone on a line). No hints unless the past papers print a «Vink» like it." }),
 	points: Type.Number({ description: 'Points for this part — or its percent of the exam when scoring is "percent".' }),
 	figureSvg: Type.Optional(Type.String({ description: "Optional figure for this part: one complete <svg>…</svg> with a viewBox, black on white, labels in the figure." })),
 	options: Type.Optional(Type.Array(optionSchema, { description: "Present only for a multiple-choice part: 2–8 options." })),
@@ -126,6 +127,10 @@ Never mention the level on the paper itself.
 ## 3. Figures
 
 Where the corresponding past tasks have a figure (a block diagram, a circuit, a mechanical system, a graph), draw one as SVG in figureSvg: one complete <svg> with a viewBox, black strokes on white, readable labels (font-size ≥ 12 in viewBox units), nothing clipped, every label and arrow true to the task text. No script, no external images.
+
+## 3b. Math
+
+Math renders with KaTeX, in the app and on the printed paper. Inline: $…$. Display math is three lines — $$ alone on a line, the formula, $$ alone on a line; $$…$$ written on one line is inline math, and \\tag or align fail there. Task titles are plain text: no math in them. Before the paper is accepted, every field is rendered the way the student sees it, and any formula that would print as red source comes back to you.
 
 ## 4. The key (hidden from the student until the paper is graded)
 
@@ -275,6 +280,9 @@ export async function runMockExamMaker(input: MockExamMakerInput, opts: MockExam
 		},
 		validate: (draft) => {
 			const problems = mockExamProblems(draft, { topicIds, requireTaskType: true });
+			// INTERNKONTROLL (2026-11-29): nothing red reaches the paper or the
+			// review page — rendered the way the student sees it.
+			if (problems.length === 0) problems.push(...mockExamRenderProblems(draft));
 			for (const task of draft.tasks) {
 				const figures: Array<[string, string | undefined]> = [
 					[`task ${task.number}`, task.figureSvg],

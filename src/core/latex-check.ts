@@ -15,7 +15,7 @@
  *     transformMathDelimiters, so chat, docks and the exam PDF all get it.
  */
 import katex from "katex";
-import { readContentSpans } from "./content-reader.ts";
+import { readContentSpans, type ContentSpan } from "./content-reader.ts";
 
 export interface LatexError {
 	tex: string;
@@ -34,15 +34,20 @@ function katexError(body: string, display: boolean): string | null {
 	}
 }
 
-/** Display math is `$$` on its own line; `$$…$$` inside a sentence renders
- *  inline (the app's grammar), so \tag fails there too. */
-function rendersAsDisplay(text: string, start: number, raw: string): boolean {
-	if (!raw.startsWith("$$") && !raw.startsWith("\\[")) return false;
-	const before = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
-	const endIdx = start + raw.length;
-	const lineEnd = text.indexOf("\n", endIdx);
-	const after = text.slice(endIdx, lineEnd === -1 ? text.length : lineEnd);
-	return /^[ \t>]*$/.test(before) && /^[ \t]*$/.test(after);
+type MathSpan = Extract<ContentSpan, { kind: "math" }>;
+
+/** Display math exactly as the renderers read it (micromark math — the
+ *  grammar of both the app's Streamdown and the exam PDF): `$$` alone on
+ *  its opening line (the fenced form), or a non-indented `\[…\]`, which
+ *  transformMathDelimiters fences. `$$…$$` on ONE line is text math, even
+ *  alone on its line, so \tag fails there (2026-11-29: TMA4400 oppgave 4
+ *  printed red because this used to call that display). */
+function rendersAsDisplay(text: string, start: number, span: MathSpan): boolean {
+	if (span.open === "\\[") {
+		const prefix = text.slice(text.lastIndexOf("\n", start - 1) + 1, start);
+		return !(prefix.length > 0 && /^[ \t]+$/.test(prefix));
+	}
+	return span.open.startsWith("$$") && span.display;
 }
 
 /** Every math span KaTeX cannot render, as it will be rendered. */
@@ -56,7 +61,7 @@ export function latexErrors(markdown: string): LatexError[] {
 		if (span.kind !== "math") continue;
 		const body = span.body.trim();
 		if (!body) continue;
-		const display = rendersAsDisplay(markdown, start, span.raw);
+		const display = rendersAsDisplay(markdown, start, span);
 		const message = katexError(body, display);
 		if (message) errors.push({ tex: span.raw, display, message });
 	}
@@ -64,8 +69,8 @@ export function latexErrors(markdown: string): LatexError[] {
 }
 
 function hintFor(error: LatexError): string {
-	if (/\\tag/.test(error.tex) && !error.display) return " \\tag only works in display math: put the equation alone on its own line as $$ … \\tag{1} $$, or drop \\tag and write (1) after it.";
-	if (/\\begin\{(align|equation|gather)/.test(error.tex) && !error.display) return " Environments like align need display math on their own lines ($$ … $$).";
+	if (/\\tag/.test(error.tex) && !error.display) return " \\tag only works in display math. Display math is three lines: $$ alone on a line, the equation with its \\tag{1} on the next line, then $$ alone on a line. $$…$$ written on one line is inline math, even when nothing else is on that line. Or drop \\tag and write (1) after the formula.";
+	if (/\\begin\{(align|equation|gather)/.test(error.tex) && !error.display) return " Environments like align need display math: $$ on a line of its own, the environment, then $$ on a line of its own.";
 	return " Fix the TeX so it renders with KaTeX.";
 }
 
@@ -99,7 +104,7 @@ export function repairInlineTags(markdown: string): string {
 			const start = offset;
 			offset += span.raw.length;
 			if (span.kind !== "math" || !TAG.test(span.body)) return span.raw;
-			if (rendersAsDisplay(markdown, start, span.raw)) return span.raw;
+			if (rendersAsDisplay(markdown, start, span)) return span.raw;
 			const label = TAG.exec(span.body)![1]!.trim();
 			const body = span.body.replace(TAG, "").replace(/\s+$/, "");
 			return `${span.open}${body}${span.close} (${label})`;

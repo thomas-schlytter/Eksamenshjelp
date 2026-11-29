@@ -1364,6 +1364,12 @@ export function Chat({
 		if (!p || !parkedRef.current || busyRef.current || compacting) return;
 		const t = textRef.current.trim();
 		if (!t) return;
+		sendWithHold(p, t);
+	};
+	/* The hold send itself: shared by the parked question's send and the
+	 * carried message (2026-11-29), which puts the open question on hold
+	 * the same way instead of waiting invisibly behind it. */
+	const sendWithHold = (p: NonNullable<typeof pending>, t: string) => {
 		if (zeroKeys) {
 			setSetupOpen(true);
 			return;
@@ -1445,12 +1451,20 @@ export function Chat({
 		doSend();
 	};
 
-	/* THE CARRIED MESSAGE (fase 2): the fag page's start box sent text into
-	 * this fag-chat. Taken once on mount: sent like Enter in the composer,
-	 * or left in the composer while a question waits for its answer. */
+	/* THE CARRIED MESSAGE (fase 2): the fag page's start box (and its
+	 * «Lag prøveeksamen») sent text into this fag-chat. Taken once on
+	 * mount and shown in the composer, then sent like Enter. An open
+	 * question (2026-11-29, owner: «Sendes med en gang») is put on hold
+	 * the way «Spør agenten» does — the message carries the hold and the
+	 * question comes back after the reply — instead of the text waiting
+	 * unseen behind the question card. A running turn that posed the
+	 * question, or a compaction, settles first. */
 	const doSteerOrSendRef = useRef(doSteerOrSend);
 	doSteerOrSendRef.current = doSteerOrSend;
+	const sendWithHoldRef = useRef(sendWithHold);
+	sendWithHoldRef.current = sendWithHold;
 	const carriedTakenRef = useRef(false);
+	const carriedRef = useRef<string | null>(null);
 	useEffect(() => {
 		if (carriedTakenRef.current) return;
 		carriedTakenRef.current = true;
@@ -1458,8 +1472,22 @@ export function Chat({
 		const carried = takeCarriedMessage(chatId);
 		if (!carried) return;
 		applyText(carried);
-		if (!pending && !compacting) doSteerOrSendRef.current();
-	}, [chatId, applyText, pending, compacting]);
+		carriedRef.current = carried;
+	}, [chatId, applyText]);
+	const pendingKey = pending?.key ?? null;
+	useEffect(() => {
+		const carried = carriedRef.current;
+		if (carried === null || compacting) return;
+		const p = pendingRef.current;
+		if (!p) {
+			carriedRef.current = null;
+			doSteerOrSendRef.current();
+			return;
+		}
+		if (busy) return;
+		carriedRef.current = null;
+		sendWithHoldRef.current(p, carried.trim());
+	}, [pendingKey, busy, compacting]);
 
 	return (
 		<ChatActionsContext.Provider
@@ -1584,8 +1612,10 @@ export function Chat({
 </Hint>
 					)}
 					{/* «Lag prøveeksamen» (fase 6): the fag-chat only — an exam
-					    session that carries its course link. */}
-					{kind === "exam" && messages.some((m) => m.parts.some((p) => p.type === "data-course-context")) && (
+					    session with a course, the server's own rule for the tool
+					    (chat-handler). Not the course-context part in the
+					    messages: compaction folds that away (2026-11-29). */}
+					{kind === "exam" && courseCode && (
 						<MakeMockExamButton
 							pending={makingExam}
 							onPick={(level) => {

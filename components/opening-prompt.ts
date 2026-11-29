@@ -50,8 +50,9 @@ export function readOpeningPrompt(id: string): string | undefined {
 /* THE CARRIED MESSAGE (fase 2): the fag page's start box sends into the
  * fag-chat. When that chat already has a conversation, the opening prompt
  * (first turn only) does not apply: the text rides here instead, and the
- * chat view takes it once on mount and sends it like a composer send (or
- * leaves it in the composer while a question waits for an answer). */
+ * chat view takes it once on mount and sends it like a composer send; an
+ * open question is put on hold by that send and comes back after the
+ * reply (2026-11-29). */
 const carryKeyFor = (id: string) => `lh.carriedMessage.${id}`;
 
 export function stashCarriedMessage(id: string, text: string): boolean {

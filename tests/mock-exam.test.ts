@@ -469,6 +469,72 @@ describe("grading as a job (faux model)", () => {
 	});
 });
 
+/* INTERNKONTROLL (2026-11-29): nothing red reaches the paper, the review
+ * page or the grading — rendered the way the student sees it. */
+describe("the LaTeX internkontroll", () => {
+	it("sends a paper with red math back to the maker, and stores only the fixed one", async () => {
+		const broken = draft();
+		broken.tasks[1]!.title = "Systemet $\\dot x$";
+		broken.tasks[1]!.intro = "Gitt\n\n$$\\dot x = -2x + u. \\tag{1}$$\n\nder $u$ er pådraget.";
+		broken.tasks[1]!.parts[1]!.solution = "Ja, fordi $\\frac{1}{s+2$ har pol i $-2$.";
+		const refusals: string[] = [];
+		mockExamModelOverride.current = fauxEngine([
+			fauxAssistantMessage([fauxToolCall("submit_mock_exam", broken as unknown as ToolCall["arguments"], { id: "s1" })], { stopReason: "toolUse" }),
+			(context) => {
+				refusals.push(JSON.stringify(context.messages.at(-1)));
+				// Clean TeX, but a title prints as plain text: the rendered check.
+				const half = draft();
+				half.tasks[1]!.title = "Systemet $\\dot x$";
+				return fauxAssistantMessage([fauxToolCall("submit_mock_exam", half as unknown as ToolCall["arguments"], { id: "s2" })], { stopReason: "toolUse" });
+			},
+			(context) => {
+				refusals.push(JSON.stringify(context.messages.at(-1)));
+				return fauxAssistantMessage([fauxToolCall("submit_mock_exam", draft() as unknown as ToolCall["arguments"], { id: "s3" })], { stopReason: "toolUse" });
+			},
+		]);
+		pdfPrinterOverride.current = async () => Buffer.from(tinyPdf([{}, {}]));
+		const jobStore = fakeJobStore();
+		const runner = createJobRunner({ chatStore, jobStore, deliver: async () => {}, mockExams: port({ newExamId: () => "mx_latex_0001" }) });
+		const job = jobStore.createJob({ kind: "mockExam", chatId: "c1", toolCallId: "t1", input: { code: "TTK4100" } });
+		await runner.runJob(job.id);
+		assert.match(refusals[0]!, /task \\"2\\" intro: LaTeX does not render/, "the one-line $$…\\tag$$ is caught at the source");
+		assert.match(refusals[0]!, /\$\$ alone on a line/);
+		assert.match(refusals[0]!, /part \\"b\\" solution: LaTeX does not render/, "the key is checked too — the review page shows it");
+		assert.match(refusals[1]!, /task \\"2\\" title: the title is printed as plain text/);
+		assert.equal(jobStore.getJob(job.id)?.status, "done");
+		assert.equal(store.getMockExam("TTK4100", "mx_latex_0001")?.tasks[1]?.intro, draft().tasks[1]!.intro);
+	});
+
+	it("sends a grading with red math back to the grader", async () => {
+		const e = exam("mx_job_0001");
+		store.saveMockExam(e);
+		store.saveMockExamAnswers("TTK4100", { examId: e.id, answers: { "1": "b", "2a": "x" }, updatedAt: "t", submittedAt: "t" });
+		let refusal = "";
+		const grades = (comment: string) => ({
+			grades: [
+				{ part: "1", points: 10, comment: "Riktig.", missing: "" },
+				{ part: "2a", points: 30, comment, missing: "Riktig form $\\frac{1}{s+2}$." },
+				{ part: "2b", points: 0, comment: "Blank.", missing: "Hele svaret." },
+			],
+			summary: "Greit.",
+		});
+		mockGradeModelOverride.current = fauxEngine([
+			fauxAssistantMessage([fauxToolCall("submit_grades", grades("Du skrev $\\frac{1}{s$."), { id: "g1" })], { stopReason: "toolUse" }),
+			(context) => {
+				refusal = JSON.stringify(context.messages.at(-1));
+				return fauxAssistantMessage([fauxToolCall("submit_grades", grades("Du skrev $x$."), { id: "g2" })], { stopReason: "toolUse" });
+			},
+		]);
+		const jobStore = fakeJobStore();
+		const runner = createJobRunner({ chatStore, jobStore, deliver: async () => {}, mockExams: port({ newResultId: () => "mr_latex_0001" }) });
+		const job = jobStore.createJob({ kind: "mockGrade", chatId: "c1", toolCallId: "t2", input: { code: "TTK4100", examId: e.id } });
+		await runner.runJob(job.id);
+		assert.match(refusal, /part 2a comment: LaTeX does not render/);
+		const stored = store.listMockExamResults("TTK4100").find((r) => r.id === "mr_latex_0001");
+		assert.equal(stored?.parts.find((p) => p.key === "2a")?.comment, "Du skrev $x$.");
+	});
+});
+
 describe("the tools", () => {
 	function ctx(over: Partial<import("../src/agent/tools/mock-exam.ts").MockExamToolContext> = {}) {
 		const spawned: Array<{ job: JobRecord; input: unknown }> = [];

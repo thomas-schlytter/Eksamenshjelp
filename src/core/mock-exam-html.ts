@@ -18,7 +18,17 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { mathFromMarkdown } from "mdast-util-math";
 import { math } from "micromark-extension-math";
 import { transformMathDelimiters } from "./math-delims.ts";
-import { durationLabel, pointsLabel, taskPoints, totalPoints, withSvgNamespace, type PublicMockExam } from "./mock-exam.ts";
+import {
+	durationLabel,
+	pointsLabel,
+	publicMockExam,
+	taskPoints,
+	totalPoints,
+	withSvgNamespace,
+	type MockExam,
+	type MockExamDraft,
+	type PublicMockExam,
+} from "./mock-exam.ts";
 
 type MdNode = {
 	type: string;
@@ -215,4 +225,72 @@ ${tasksHtml}
 /** The page footer (Chromium print template): course + page x of y. */
 export function mockExamFooterTemplate(exam: Pick<PublicMockExam, "code">): string {
 	return `<div style="width:100%;font-family:'Times New Roman',serif;font-size:9pt;color:#000;padding:0 20mm;display:flex;justify-content:space-between"><span>${escapeHtml(exam.code)} prøveeksamen</span><span><span class="pageNumber"></span>/<span class="totalPages"></span></span></div>`;
+}
+
+// ─── The rendered check (internkontroll, 2026-11-29) ─────────────────────────
+
+const KATEX_ERROR = /<span class="katex-error" title="([^"]*)"[^>]*>([\s\S]*?)<\/span>/g;
+
+function unescapeHtml(text: string): string {
+	return text
+		.replace(/&lt;/g, "<")
+		.replace(/&gt;/g, ">")
+		.replace(/&quot;/g, '"')
+		.replace(/&#x27;|&#39;/g, "'")
+		.replace(/&amp;/g, "&");
+}
+
+/** Every red formula in rendered HTML, as model-facing problems. */
+export function htmlLatexProblems(html: string, where: string): string[] {
+	const problems: string[] = [];
+	for (const match of html.matchAll(KATEX_ERROR)) {
+		const message = unescapeHtml(match[1] ?? "").replace(/^ParseError:\s*/, "").replace(/^KaTeX parse error:\s*/, "");
+		const source = unescapeHtml(match[2] ?? "").replace(/<[^>]+>/g, "");
+		const shown = source.length > 120 ? `${source.slice(0, 117)}…` : source;
+		problems.push(`${where}: this formula prints as red source when rendered: ${shown} — ${message}. Fix the TeX (display math is $$ alone on a line, the formula, then $$ alone on a line).`);
+	}
+	return problems;
+}
+
+/** THE RENDERED CHECK: the Markdown rendered exactly as the PDF renders
+ *  it — the same micromark math grammar the app's Markdown uses — so what
+ *  passes here is what the student sees. latexProblems checks the source;
+ *  this checks the result (the TMA4400 oppgave 4 case passed the first
+ *  and printed red). */
+export function renderedLatexProblems(markdown: string | undefined, where: string): string[] {
+	if (typeof markdown !== "string" || !/[$\\]/.test(markdown)) return [];
+	return htmlLatexProblems(markdownToHtml(markdown), where);
+}
+
+/** The whole draft as the student will see it: every field rendered (the
+ *  paper's text and options, and the key the review page shows), then the
+ *  printed paper itself. A task title prints as plain text, so math there
+ *  would show its dollars. Empty = nothing red anywhere. */
+export function mockExamRenderProblems(draft: MockExamDraft): string[] {
+	const problems: string[] = [];
+	const tasks = Array.isArray(draft.tasks) ? draft.tasks : [];
+	for (const task of tasks) {
+		const where = `task ${JSON.stringify(task.number)}`;
+		if (typeof task.title === "string" && /\$|\\\(|\\\[/.test(task.title)) {
+			problems.push(`${where} title: the title is printed as plain text — no math in it (put formulas in intro or the parts)`);
+		}
+		problems.push(...renderedLatexProblems(task.intro, `${where} intro`));
+		for (const part of Array.isArray(task.parts) ? task.parts : []) {
+			const at = `${where} part ${JSON.stringify(part.label)}`;
+			problems.push(
+				...renderedLatexProblems(part.text, `${at} text`),
+				...(part.options ?? []).flatMap((o) => renderedLatexProblems(o.text, `${at} option ${JSON.stringify(o.id)}`)),
+				...renderedLatexProblems(part.solution, `${at} solution`),
+				...renderedLatexProblems(part.rubric, `${at} rubric`),
+			);
+		}
+	}
+	if (problems.length > 0) return problems;
+	try {
+		const exam = { ...draft, id: "check", code: "", courseName: "", createdAt: "" } as unknown as MockExam;
+		problems.push(...htmlLatexProblems(mockExamHtml(publicMockExam(exam), { katexCss: "" }), "the printed paper"));
+	} catch {
+		// A draft too broken to print is already refused by mockExamProblems.
+	}
+	return problems;
 }
