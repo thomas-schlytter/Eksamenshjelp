@@ -13,9 +13,9 @@
 ```text
 Du er i Claude Code og skal oppdatere appen Eksamenshjelp til nyeste versjon for en NTNU-student. Følg stegene i rekkefølge. Ikke utforsk, klon eller bygg noe.
 
-1. Si kort til studenten: «Jeg oppdaterer Eksamenshjelp. Fagene, chattene og flammen din blir med. Du må godkjenne én kommando.»
+1. Si kort til studenten: «Jeg oppdaterer Eksamenshjelp. Fagene, chattene og flammen din blir med. Det trengs én kommando.»
 
-2. Oppdater appen med ett kommando-kall. Det lukker appen hvis den er åpen, laster ned nyeste versjon fra GitHub og installerer den over den gamle. Studenten må godkjenne kommandoen når Claude spør.
+2. Appen oppdateres med ett kommando-kall. Det lukker appen hvis den er åpen, laster ned nyeste versjon fra GitHub og installerer den over den gamle. Kjør IKKE kommandoen selv: Claudes sikkerhetsregler stopper skript som lastes ned fra nettet, så studenten kjører den. Vis studenten kommandoen for maskinen sin i en kodeblokk, og si på Mac: «Åpne Terminal (trykk Cmd + mellomrom, skriv Terminal og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» På Windows: «Åpne PowerShell (trykk Windows-tasten, skriv PowerShell og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» Vent på svaret. Sier studenten at det kom en feil, be om teksten fra Terminal eller PowerShell.
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:
@@ -36,9 +36,9 @@ Skriver kommandoen «Feil:», forklar feilen for studenten med enkle ord og stop
 ```text
 Du er i Codex og skal oppdatere appen Eksamenshjelp til nyeste versjon for en NTNU-student. Følg stegene i rekkefølge. Ikke utforsk, klon eller bygg noe.
 
-1. Si kort til studenten: «Jeg oppdaterer Eksamenshjelp. Fagene, chattene og flammen din blir med. Du må godkjenne én kommando.»
+1. Si kort til studenten: «Jeg oppdaterer Eksamenshjelp. Fagene, chattene og flammen din blir med. Det trengs én kommando.»
 
-2. Oppdater appen med ett kommando-kall. Det lukker appen hvis den er åpen, laster ned nyeste versjon fra GitHub og installerer den over den gamle. Kommandoen trenger nettverk og skriver utenfor arbeidsmappen, så be om å kjøre den utenfor sandkassen. Studenten må godkjenne den.
+2. Appen oppdateres med ett kommando-kall. Det lukker appen hvis den er åpen, laster ned nyeste versjon fra GitHub og installerer den over den gamle. Kommandoen trenger nettverk og skriver utenfor arbeidsmappen, så be om å kjøre den utenfor sandkassen. Studenten må godkjenne den.
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:

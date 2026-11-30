@@ -11,7 +11,7 @@ powershell -NoProfile -Command "if (Get-Process LearnHarness -ErrorAction Silent
 Si til studenten: «Øktene og kunnskapskartet ditt fra LearnHarness blir med. Ikke ha LearnHarness og Eksamenshjelp åpne samtidig.»
 {{/learnharness}}
 
-2. Installer appen med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. {{godkjenning}}
+2. Appen installeres med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. {{godkjenning}}
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:

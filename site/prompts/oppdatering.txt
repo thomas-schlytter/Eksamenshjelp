@@ -1,8 +1,8 @@
 Du er i {{verktoy}} og skal oppdatere appen Eksamenshjelp til nyeste versjon for en NTNU-student. Følg stegene i rekkefølge. Ikke utforsk, klon eller bygg noe.
 
-1. Si kort til studenten: «Jeg oppdaterer Eksamenshjelp. Fagene, chattene og flammen din blir med. Du må godkjenne én kommando.»
+1. Si kort til studenten: «Jeg oppdaterer Eksamenshjelp. Fagene, chattene og flammen din blir med. Det trengs én kommando.»
 
-2. Oppdater appen med ett kommando-kall. Det lukker appen hvis den er åpen, laster ned nyeste versjon fra GitHub og installerer den over den gamle. {{godkjenning}}
+2. Appen oppdateres med ett kommando-kall. Det lukker appen hvis den er åpen, laster ned nyeste versjon fra GitHub og installerer den over den gamle. {{godkjenning}}
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:

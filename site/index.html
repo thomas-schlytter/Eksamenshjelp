@@ -229,7 +229,7 @@ pre{white-space:pre-wrap;max-height:260px;overflow:auto;background:var(--soft);b
 
 1. Si kort til studenten: «Jeg installerer Eksamenshjelp, lager en mappe per fag og henter tidligere eksamener med løsningsforslag. Du må godkjenne noen kommandoer underveis.»
 
-2. Installer appen med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Studenten må godkjenne kommandoen når Claude spør.
+2. Appen installeres med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Kjør IKKE kommandoen selv: Claudes sikkerhetsregler stopper skript som lastes ned fra nettet, så studenten kjører den. Vis studenten kommandoen for maskinen sin i en kodeblokk, og si på Mac: «Åpne Terminal (trykk Cmd + mellomrom, skriv Terminal og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» På Windows: «Åpne PowerShell (trykk Windows-tasten, skriv PowerShell og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» Vent på svaret. Sier studenten at det kom en feil, be om teksten fra Terminal eller PowerShell.
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:
@@ -263,7 +263,7 @@ Windows:
 powershell -NoProfile -Command "if (Get-Process LearnHarness -ErrorAction SilentlyContinue) { (Get-Process LearnHarness).CloseMainWindow() | Out-Null; Start-Sleep 5; Get-Process LearnHarness -ErrorAction SilentlyContinue | Stop-Process }"
 Si til studenten: «Øktene og kunnskapskartet ditt fra LearnHarness blir med. Ikke ha LearnHarness og Eksamenshjelp åpne samtidig.»
 
-2. Installer appen med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Studenten må godkjenne kommandoen når Claude spør.
+2. Appen installeres med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Kjør IKKE kommandoen selv: Claudes sikkerhetsregler stopper skript som lastes ned fra nettet, så studenten kjører den. Vis studenten kommandoen for maskinen sin i en kodeblokk, og si på Mac: «Åpne Terminal (trykk Cmd + mellomrom, skriv Terminal og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» På Windows: «Åpne PowerShell (trykk Windows-tasten, skriv PowerShell og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» Vent på svaret. Sier studenten at det kom en feil, be om teksten fra Terminal eller PowerShell.
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:
@@ -301,7 +301,7 @@ Har du ikke Claude in Chrome, be studenten installere utvidelsen og koble den ti
 
 1. Si kort til studenten: «Jeg installerer Eksamenshjelp, lager en mappe per fag og henter tidligere eksamener med løsningsforslag. Du må godkjenne noen kommandoer underveis.»
 
-2. Installer appen med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Kommandoen trenger nettverk og skriver utenfor arbeidsmappen, så be om å kjøre den utenfor sandkassen. Studenten må godkjenne den.
+2. Appen installeres med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Kommandoen trenger nettverk og skriver utenfor arbeidsmappen, så be om å kjøre den utenfor sandkassen. Studenten må godkjenne den.
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:
@@ -335,7 +335,7 @@ Windows:
 powershell -NoProfile -Command "if (Get-Process LearnHarness -ErrorAction SilentlyContinue) { (Get-Process LearnHarness).CloseMainWindow() | Out-Null; Start-Sleep 5; Get-Process LearnHarness -ErrorAction SilentlyContinue | Stop-Process }"
 Si til studenten: «Øktene og kunnskapskartet ditt fra LearnHarness blir med. Ikke ha LearnHarness og Eksamenshjelp åpne samtidig.»
 
-2. Installer appen med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Kommandoen trenger nettverk og skriver utenfor arbeidsmappen, så be om å kjøre den utenfor sandkassen. Studenten må godkjenne den.
+2. Appen installeres med ett kommando-kall. Det laster ned den ferdige appen fra GitHub, installerer den og starter den. Kommandoen trenger nettverk og skriver utenfor arbeidsmappen, så be om å kjøre den utenfor sandkassen. Studenten må godkjenne den.
 Mac:
 curl -fsSL https://eksamenshjelp-one.vercel.app/install.sh | bash
 Windows:

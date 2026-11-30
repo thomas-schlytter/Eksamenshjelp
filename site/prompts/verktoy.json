@@ -1,7 +1,7 @@
 {
 	"claude": {
 		"verktoy": "Claude Code",
-		"godkjenning": "Studenten må godkjenne kommandoen når Claude spør.",
+		"godkjenning": "Kjør IKKE kommandoen selv: Claudes sikkerhetsregler stopper skript som lastes ned fra nettet, så studenten kjører den. Vis studenten kommandoen for maskinen sin i en kodeblokk, og si på Mac: «Åpne Terminal (trykk Cmd + mellomrom, skriv Terminal og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» På Windows: «Åpne PowerShell (trykk Windows-tasten, skriv PowerShell og trykk Enter), lim inn kommandoen og trykk Enter. Skriv ferdig her når den er ferdig.» Vent på svaret. Sier studenten at det kom en feil, be om teksten fra Terminal eller PowerShell.",
 		"nettleser": "Claude in Chrome, i nettleseren der studenten er innlogget",
 		"uten_nettleser": "Har du ikke Claude in Chrome, be studenten installere utvidelsen og koble den til. Vil studenten ikke det, hopp over dette steget."
 	},
