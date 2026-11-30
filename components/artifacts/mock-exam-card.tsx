@@ -9,6 +9,7 @@ import { MessageResponse } from "@/components/ai-elements/message";
 import { ANSWER_ACCEPT, answerFileDeps, filesToPaths, withAnswerPaths } from "@/components/answer-upload";
 import { MockExamAnswerView } from "@/components/mock-exam-view";
 import { LevelChip, MakeMockExamMenu, PracticeChip } from "@/components/mock-exams/level-menu";
+import { ChosenForYou } from "@/components/mock-exams/chosen-for-you";
 import { digitalHandInText, mockExamReviewHref } from "@/components/mock-exams/links";
 import { Button } from "@/components/ui/button";
 import {
@@ -129,6 +130,7 @@ export function MockExamCard({ result }: { result: MockExamJobResult }) {
 			</div>
 			<div className="font-medium">{result.title}</div>
 			<div className="mt-0.5 text-sm text-muted-foreground" data-testid="mock-exam-facts">{mockExamFacts(result)}</div>
+			{result.chosen && <ChosenForYou items={result.chosen} className="mt-3" />}
 			<div className="mt-3 flex flex-wrap gap-2">
 				<Button variant="outline" size="sm" onClick={() => void openPdf()} disabled={!result.pdfPath} data-testid="mock-exam-open-pdf">
 					<FileTextIcon aria-hidden />

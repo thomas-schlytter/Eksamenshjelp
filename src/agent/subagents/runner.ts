@@ -602,7 +602,10 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 		if (!course) return fail(`the course ${code || "(none)"} no longer exists in the app`);
 		const level = isMockExamLevel(input?.level) ? input.level : "exam";
 		const practice = input?.practice && Array.isArray(input.practice.topics)
-			? resolvePracticeTopics(course.topics ?? [], input.practice)
+			? input.practice.auto
+				// «Velg for meg» (2026-11-30): the maker chooses; topicIds are filled from its choice.
+				? { topicIds: [], auto: true as const, ...(input.practice.note?.trim() ? { note: input.practice.note.trim() } : {}) }
+				: resolvePracticeTopics(course.topics ?? [], input.practice)
 			: undefined;
 		try {
 			jobStore.updateJob(jobId, { activity: "leser tidligere eksamener" });
@@ -624,14 +627,18 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				},
 			);
 			if (!stillRunning(jobId)) return;
+			const { practiceChoice, ...paper } = draft;
+			const storedPractice = practice?.auto
+				? { ...practice, topicIds: (practiceChoice ?? []).map((c) => c.topicId), ...(practiceChoice && practiceChoice.length > 0 ? { reasons: practiceChoice } : {}) }
+				: practice;
 			const exam: MockExam = {
-				...draft,
+				...paper,
 				id: port.newExamId(),
 				code: course.code,
 				courseName: course.name,
 				createdAt: new Date().toISOString(),
 				...(level !== "exam" ? { level } : {}),
-				...(practice ? { practice } : {}),
+				...(storedPractice ? { practice: storedPractice } : {}),
 			};
 			port.saveExam(exam);
 			jobStore.updateJob(jobId, { activity: "lager PDF" });
@@ -645,7 +652,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				// The exam exists without its paper: «Svar i appen» still works.
 				pdf = { pdfError: err instanceof Error ? err.message : String(err) };
 			}
-			await finishJob(jobId, mockExamJobResult(stored, pdf));
+			await finishJob(jobId, mockExamJobResult(stored, pdf, Object.fromEntries((course.topics ?? []).map((t) => [t.id, t.title]))));
 		} catch (err) {
 			if (loop.abortSignal.aborted) return;
 			await fail(err instanceof Error ? err.message : String(err));

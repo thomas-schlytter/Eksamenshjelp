@@ -20,6 +20,7 @@
  * Pure and browser-safe: no IO here. Persistence is src/store/mock-exams.ts.
  */
 
+import type { CourseTopic } from "./courses.ts";
 import { latexProblems } from "./latex-check.ts";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -63,7 +64,25 @@ export interface MockExamPractice {
 	topicIds: string[];
 	/** «Noe spesielt?» in his own words ("2. ordens ODE med ulike høyresider"). */
 	note?: string;
+	/** «Velg for meg» (owner, 2026-11-30): the maker chose the topics from
+	 *  his weak spots × exam relevance; topicIds are then the ones it chose. */
+	auto?: true;
+	/** «Velg for meg»: why each topic was chosen, one line per topic. Shown
+	 *  in the app (the card and the review page), never on the PDF. */
+	reasons?: MockExamPracticeReason[];
 }
+
+export interface MockExamPracticeReason {
+	topicId: string;
+	/** One short line in Norwegian with the evidence ("Mistet 9 av 12 p …"). */
+	reason: string;
+}
+
+/** «Velg for meg»: how many topics the maker may choose (owner: «AI-en
+ *  avgjør, 1–4»). */
+export const PRACTICE_AUTO_MAX_TOPICS = 4;
+/** A reason is one line on the card. */
+export const PRACTICE_REASON_MAX_CHARS = 200;
 
 export function isPracticeSet(x: { practice?: unknown } | null | undefined): boolean {
 	return Boolean(x?.practice);
@@ -72,9 +91,10 @@ export function isPracticeSet(x: { practice?: unknown } | null | undefined): boo
 /** What the «Øvingssett» window sends: the request the agent answers with
  *  mock_exam + practice. Topic TITLES (the chat bubble is his message);
  *  the runner resolves them to ids. */
-export function makePracticeSetText(level: MockExamLevel, topicTitles: readonly string[], note?: string): string {
+export function makePracticeSetText(level: MockExamLevel, topicTitles: readonly string[], note?: string, opts: { auto?: boolean } = {}): string {
 	const parts = [`Lag et øvingssett for meg (nivå: ${MOCK_EXAM_LEVEL_LABEL[level]}).`];
-	if (topicTitles.length > 0) parts.push(`Temaer: ${topicTitles.join("; ")}.`);
+	if (opts.auto) parts.push("Velg temaene for meg.");
+	else if (topicTitles.length > 0) parts.push(`Temaer: ${topicTitles.join("; ")}.`);
 	const extra = note?.trim();
 	if (extra) parts.push(`Spesielt: ${extra.replace(/[.\s]+$/, "")}.`);
 	return parts.join(" ");
@@ -194,7 +214,11 @@ export interface MockExam {
 }
 
 /** What the generator submits: everything but the app-assigned fields. */
-export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount" | "level" | "practice">;
+export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount" | "level" | "practice"> & {
+	/** «Velg for meg» only: the topics the maker chose and why. The runner
+	 *  moves it into the stored exam's `practice`. */
+	practiceChoice?: MockExamPracticeReason[];
+};
 
 export type PublicMockExamPart = Omit<MockExamPart, "correctOption" | "solution" | "rubric">;
 export type PublicMockExamTask = Omit<MockExamTask, "parts"> & { parts: PublicMockExamPart[] };
@@ -299,6 +323,8 @@ export interface MockExamJobResult {
 	level?: MockExamLevel;
 	/** An øvingssett (no cover, no grade). */
 	practice?: true;
+	/** «Velg for meg»: the topics chosen for him and why (titles resolved). */
+	chosen?: Array<{ title: string; reason: string }>;
 	pageCount?: number;
 	/** Absent when the PDF could not be made (the exam still exists). */
 	pdfPath?: string;
@@ -391,7 +417,12 @@ export function publicMockExam(exam: MockExam): PublicMockExam {
 }
 
 /** The card facts for a stored exam. */
-export function mockExamJobResult(exam: MockExam, pdf: { pdfPath?: string; pdfError?: string }): MockExamJobResult {
+export function mockExamJobResult(
+	exam: MockExam,
+	pdf: { pdfPath?: string; pdfError?: string },
+	topicTitles: Readonly<Record<string, string>> = {},
+): MockExamJobResult {
+	const chosen = practiceChoiceView(exam, topicTitles);
 	return {
 		examId: exam.id,
 		code: exam.code,
@@ -403,10 +434,22 @@ export function mockExamJobResult(exam: MockExam, pdf: { pdfPath?: string; pdfEr
 		multipleChoicePercent: multipleChoicePercent(exam),
 		...(exam.level && exam.level !== "exam" ? { level: exam.level } : {}),
 		...(exam.practice ? { practice: true as const } : {}),
+		...(chosen.length > 0 ? { chosen } : {}),
 		...(exam.pageCount !== undefined ? { pageCount: exam.pageCount } : {}),
 		...(pdf.pdfPath ? { pdfPath: pdf.pdfPath } : {}),
 		...(pdf.pdfError ? { pdfError: pdf.pdfError } : {}),
 	};
+}
+
+/** «Velg for meg»: the chosen topics as the app shows them («Valgt for
+ *  deg»), the title resolved (the id when the topic is gone). Empty for
+ *  everything else. */
+export function practiceChoiceView(
+	exam: Pick<MockExam, "practice">,
+	topicTitles: Readonly<Record<string, string>>,
+): Array<{ title: string; reason: string }> {
+	if (!exam.practice?.auto) return [];
+	return (exam.practice.reasons ?? []).map((r) => ({ title: topicTitles[r.topicId] ?? r.topicId, reason: r.reason }));
 }
 
 /** The SVG namespace on the root when the author left it out — renderers
@@ -507,7 +550,8 @@ export function mockExamProblems(
 			}
 		}
 	}
-	if (opts.practice) problems.push(...practiceProblems(draft, opts.practice));
+	if (opts.practice) problems.push(...practiceProblems(draft, opts.practice, knownTopics));
+	else if (draft.practiceChoice !== undefined) problems.push("practiceChoice is only for «Velg for meg» — leave it out");
 	if (draft.scoring === "percent") {
 		const sum = totalPoints(draft);
 		if (Math.abs(sum - 100) > 0.01) problems.push(`scoring is "percent" but the parts sum to ${sum} % — they must sum to exactly 100`);
@@ -580,16 +624,20 @@ export function gradeProblems(exam: MockExam, grades: readonly MockExamPartGrade
 
 /** The øvingssett's own rules: its size, no multiple choice, and every task
  *  on the topics he picked (when he picked any). */
-function practiceProblems(draft: MockExamDraft, practice: MockExamPractice): string[] {
+function practiceProblems(draft: MockExamDraft, practice: MockExamPractice, knownTopics: ReadonlySet<string> | null): string[] {
 	const problems: string[] = [];
 	const n = draft.tasks.length;
 	if (n < PRACTICE_MIN_TASKS || n > PRACTICE_MAX_TASKS) {
 		problems.push(`an øvingssett has ${PRACTICE_MIN_TASKS}–${PRACTICE_MAX_TASKS} tasks (this one has ${n})`);
 	}
+	for (const task of draft.tasks) {
+		if ((task.parts ?? []).some((p) => p.options !== undefined)) problems.push(`task ${JSON.stringify(task.number)}: an øvingssett has no multiple choice — write it as an open task`);
+	}
+	if (practice.auto) return [...problems, ...autoChoiceProblems(draft, knownTopics)];
+	if (draft.practiceChoice !== undefined) problems.push("practiceChoice is only for «Velg for meg» — he picked the topics himself; leave it out");
 	const picked = new Set(practice.topicIds);
 	for (const task of draft.tasks) {
 		const where = `task ${JSON.stringify(task.number)}`;
-		if ((task.parts ?? []).some((p) => p.options !== undefined)) problems.push(`${where}: an øvingssett has no multiple choice — write it as an open task`);
 		if (picked.size > 0) {
 			const ids = task.topicIds ?? [];
 			if (ids.length === 0) problems.push(`${where}: topicIds is empty — name the picked topic it practises`);
@@ -597,6 +645,45 @@ function practiceProblems(draft: MockExamDraft, practice: MockExamPractice): str
 			if (outside.length > 0) problems.push(`${where}: ${outside.join(", ")} ${outside.length === 1 ? "is" : "are"} not among the topics he picked (${[...picked].join(", ")})`);
 		}
 	}
+	return problems;
+}
+
+/** «Velg for meg» (owner, 2026-11-30): 1–4 chosen course topics, each with
+ *  a one-line reason, and the set stays on them — every task inside the
+ *  choice, every chosen topic practised. A course without a topic list has
+ *  nothing to choose from: then the choice is left out. */
+function autoChoiceProblems(draft: MockExamDraft, knownTopics: ReadonlySet<string> | null): string[] {
+	const problems: string[] = [];
+	const choice = draft.practiceChoice ?? [];
+	if (!knownTopics || knownTopics.size === 0) {
+		if (choice.length > 0) problems.push("practiceChoice: the course has no topic list — leave practiceChoice out");
+		return problems;
+	}
+	if (choice.length === 0) {
+		problems.push(`practiceChoice is missing — «Velg for meg»: name the 1–${PRACTICE_AUTO_MAX_TOPICS} topics you chose, each with its reason`);
+		return problems;
+	}
+	if (choice.length > PRACTICE_AUTO_MAX_TOPICS) problems.push(`practiceChoice: choose at most ${PRACTICE_AUTO_MAX_TOPICS} topics (you chose ${choice.length})`);
+	const seen = new Set<string>();
+	for (const c of choice) {
+		const at = `practiceChoice ${JSON.stringify(c.topicId)}`;
+		if (!knownTopics.has(c.topicId)) problems.push(`${at}: not a topic of this course — copy an id from the topic list`);
+		if (seen.has(c.topicId)) problems.push(`${at}: chosen twice`);
+		seen.add(c.topicId);
+		if (!isText(c.reason)) problems.push(`${at}: reason is empty — one line on why (points lost, status, the mistake that recurs)`);
+		else if (c.reason.trim().length > PRACTICE_REASON_MAX_CHARS) problems.push(`${at}: reason is ${c.reason.trim().length} characters — keep it to one line (at most ${PRACTICE_REASON_MAX_CHARS})`);
+		else problems.push(...latexProblems(c.reason, `${at} reason`));
+	}
+	const practised = new Set<string>();
+	for (const task of draft.tasks) {
+		const where = `task ${JSON.stringify(task.number)}`;
+		const ids = task.topicIds ?? [];
+		if (ids.length === 0) problems.push(`${where}: topicIds is empty — name the chosen topic it practises`);
+		const outside = ids.filter((id) => !seen.has(id));
+		if (outside.length > 0) problems.push(`${where}: ${outside.join(", ")} ${outside.length === 1 ? "is" : "are"} not among the topics you chose (${[...seen].join(", ")}) — add it to practiceChoice or move the task`);
+		for (const id of ids) practised.add(id);
+	}
+	for (const id of seen) if (!practised.has(id)) problems.push(`practiceChoice ${JSON.stringify(id)}: no task practises it — give it a task or drop it from the choice`);
 	return problems;
 }
 
@@ -707,10 +794,12 @@ export function mockExamSteerText(r: MockExamJobResult): string {
 	const levelLine = level === "exam" ? "" : `It is the ${level === "easier" ? "easier" : "harder"} level («${MOCK_EXAM_LEVEL_LABEL[level]}») he asked for — say so, and that its result shows points only, no grade estimate. `;
 	if (r.practice) {
 		return (
-			`The øvingssett is ready: "${r.title}" (exam id "${r.examId}") — ${r.taskCount} tasks on the topics he picked, about ${durationLabel(r.durationMinutes)}, ` +
+			`The øvingssett is ready: "${r.title}" (exam id "${r.examId}") — ${r.taskCount} tasks on ${r.chosen && r.chosen.length > 0 ? `topics chosen for him («Velg for meg»): ${r.chosen.map((c) => c.title).join("; ")}` : "the topics he picked"}, about ${durationLabel(r.durationMinutes)}, ` +
 			`${r.scoring === "percent" ? "weighted in percent (100 % in total)" : `${r.totalPoints} points in total`}. ${level === "exam" ? "" : `Level «${MOCK_EXAM_LEVEL_LABEL[level]}». `}` +
 			`${pdf} Its card is shown right here, with «Åpne PDF», «Svar i appen» and «Legg inn besvarelse». ` +
-			"Tell him in one or two sentences what the set covers and to work it like exam tasks, without the key; the result shows points only, no grade estimate. " +
+			(r.chosen && r.chosen.length > 0
+				? "The card shows «Valgt for deg» with why each topic was chosen — don't repeat those reasons; name the topics in one sentence at most, and tell him to work it like exam tasks, without the key; the result shows points only, no grade estimate. "
+				: "Tell him in one or two sentences what the set covers and to work it like exam tasks, without the key; the result shows points only, no grade estimate. ") +
 			"You have NOT seen the answer key, and you give no hints or solutions to its tasks while he works on it. When he hands it in (a message naming this exam id, digitally or with files), call grade_mock_exam."
 		);
 	}
@@ -895,6 +984,8 @@ export interface MockExamLostPart {
 	points: number;
 	max: number;
 	comment: string;
+	/** What the grader said was missing ("" when nothing). */
+	missing: string;
 }
 
 export interface MockExamTopicLoss {
@@ -911,6 +1002,76 @@ export interface MockExamTopicLoss {
 
 /** A topic loss with the topic's title, as the archive page shows it. */
 export type MockExamTopicLossView = MockExamTopicLoss & { title: string };
+
+/** «Velg for meg»: how many lost parts (the grader's words) the maker
+ *  reads, the biggest losses first. */
+export const PRACTICE_RECORD_MAX_PARTS = 30;
+
+/**
+ * «VELG FOR MEG» (owner, 2026-11-30: «Svakhet × relevans»): what the maker
+ * chooses the topics from, model-facing. Per course topic: its exam
+ * relevance, his status, and the points he lost on it over every graded
+ * exam; then the parts he lost points on with the grader's own words
+ * (comment and «Manglet»), so a mistake that recurs is visible. With no
+ * gradings it says so — the maker then chooses by relevance.
+ */
+export function practiceRecordText(
+	topics: ReadonlyArray<Pick<CourseTopic, "id" | "title" | "weight" | "status" | "statusNote">>,
+	exams: readonly MockExam[],
+	results: readonly MockExamResult[],
+): string {
+	const losses = mockExamTopicLosses(exams, results);
+	const byTopic = new Map(losses.map((l) => [l.topicId, l]));
+	const examined = examinedPoints(exams, results);
+	const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+	const lines = ["His record per topic (id — title — exam relevance 1-3 — status — points lost on graded tasks):"];
+	for (const t of topics) {
+		const loss = byTopic.get(t.id);
+		const seen = examined.get(t.id);
+		const record = loss
+			? `lost ${loss.lost} of ${loss.max} over ${loss.examCount} graded ${loss.examCount === 1 ? "paper" : "papers"}`
+			: seen
+				? `lost nothing (${seen.max} possible over ${seen.exams} graded ${seen.exams === 1 ? "paper" : "papers"})`
+				: "never graded";
+		lines.push(`- [${t.id}] ${t.title} — relevance ${t.weight} — ${t.status === "unknown" ? "not assessed" : t.status}${t.statusNote ? ` (${clip(t.statusNote, 160)})` : ""} — ${record}`);
+	}
+	const parts = losses
+		.flatMap((l) => l.parts.map((p) => ({ ...p, topicId: l.topicId })))
+		.filter((p, i, all) => all.findIndex((q) => q.examId === p.examId && q.key === p.key) === i)
+		.sort((a, b) => (b.max - b.points) - (a.max - a.points) || b.createdAt.localeCompare(a.createdAt))
+		.slice(0, PRACTICE_RECORD_MAX_PARTS);
+	lines.push("", "Where he lost points, in the grader's words (biggest loss first) — look for the mistakes that recur:");
+	if (parts.length === 0) lines.push(results.length === 0 ? "- (no graded mock exam yet)" : "- (he has lost no points on a topic-tagged task)");
+	for (const p of parts) {
+		const missing = p.missing.trim() ? ` Manglet: ${clip(p.missing.trim(), 240)}` : "";
+		lines.push(`- [${p.topicId}] ${p.name}, ${p.createdAt.slice(0, 10)}: ${p.points} of ${p.max} — ${clip(p.comment.trim(), 280)}${missing}`);
+	}
+	return lines.join("\n");
+}
+
+/** Per topic: the points possible on graded tasks and on how many papers
+ *  (to tell "lost nothing" from "never graded"). */
+function examinedPoints(exams: readonly MockExam[], results: readonly MockExamResult[]): Map<string, { max: number; exams: number }> {
+	const latest = latestResultByExam(results);
+	const out = new Map<string, { max: number; exams: number }>();
+	const seen = new Set<string>();
+	for (const exam of exams) {
+		const result = latest.get(exam.id);
+		if (!result) continue;
+		const grades = new Map(result.parts.map((p) => [p.key, p]));
+		for (const task of exam.tasks) {
+			for (const topicId of new Set(task.topicIds ?? [])) {
+				const max = task.parts.reduce((sum, part) => sum + (grades.get(partKey(task, part))?.max ?? 0), 0);
+				if (max === 0) continue;
+				const acc = out.get(topicId) ?? { max: 0, exams: 0 };
+				const first = !seen.has(`${exam.id}\u0000${topicId}`);
+				seen.add(`${exam.id}\u0000${topicId}`);
+				out.set(topicId, { max: roundPoints(acc.max + max), exams: acc.exams + (first ? 1 : 0) });
+			}
+		}
+	}
+	return out;
+}
 
 /**
  * «HER MISTER DU FLEST POENG»: per course topic, the points lost over every
@@ -937,7 +1098,7 @@ export function mockExamTopicLosses(exams: readonly MockExam[], results: readonl
 					const lost = roundPoints(g.max - g.points);
 					if (lost > 0) {
 						acc.lost += lost;
-						acc.parts.push({ examId: exam.id, examTitle: exam.title, createdAt: exam.createdAt, key, name: partName(task, part), points: g.points, max: g.max, comment: g.comment });
+						acc.parts.push({ examId: exam.id, examTitle: exam.title, createdAt: exam.createdAt, key, name: partName(task, part), points: g.points, max: g.max, comment: g.comment, missing: g.missing ?? "" });
 					}
 				}
 				byTopic.set(topicId, acc);

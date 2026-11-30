@@ -294,6 +294,9 @@ export function mockExamRenderProblems(draft: MockExamDraft): string[] {
 			);
 		}
 	}
+	for (const c of Array.isArray(draft.practiceChoice) ? draft.practiceChoice : []) {
+		problems.push(...renderedLatexProblems(c.reason, `practiceChoice ${JSON.stringify(c.topicId)} reason`));
+	}
 	if (problems.length > 0) return problems;
 	try {
 		const exam = { ...draft, id: "check", code: "", courseName: "", createdAt: "" } as unknown as MockExam;

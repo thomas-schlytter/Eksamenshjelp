@@ -8,8 +8,9 @@ import { SvgImage } from "@/components/artifacts/svg-image";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { examLevel, MOCK_EXAM_LEVEL_LABEL, type MockExam, type MockExamAnswers, type MockExamResult } from "@/src/core";
+import { examLevel, MOCK_EXAM_LEVEL_LABEL, practiceChoiceView, type MockExam, type MockExamAnswers, type MockExamResult } from "@/src/core";
 import { LevelChip, PracticeChip } from "./level-menu";
+import { ChosenForYou } from "./chosen-for-you";
 import { num, onlyLost, partAnchor, reviewTasks, scoreTone, taskAnchor, TONE_CLASS, type ReviewPart, type ReviewTask } from "./review-model";
 
 /**
@@ -121,6 +122,7 @@ export function MockExamReviewPage({ code, courseName, exam, answers, result, to
 								</span>
 							) : null}
 						</div>
+						<ChosenForYou items={practiceChoiceView(exam, topicTitles)} className="max-w-3xl" />
 						{result.summary && (
 							<div className="max-w-3xl text-base text-muted-foreground [&_p:first-child]:mt-0 [&_p:last-child]:mb-0" data-testid="review-summary">
 								<MessageResponse>{result.summary}</MessageResponse>

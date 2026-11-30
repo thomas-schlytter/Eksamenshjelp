@@ -139,7 +139,7 @@ export function MakeMockExamMenu({
 								<ListChecksIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
 								<span className="flex min-w-0 flex-col gap-0.5">
 									<span className="font-ui text-sm font-medium">Øvingssett …</span>
-									<span className="font-ui text-xs text-muted-foreground">Bare temaene du velger. 4–6 oppgaver, ca. én time.</span>
+									<span className="font-ui text-xs text-muted-foreground">Temaene du trenger mest, eller dem du velger. 4–6 oppgaver, ca. én time.</span>
 								</span>
 							</button>
 						</>

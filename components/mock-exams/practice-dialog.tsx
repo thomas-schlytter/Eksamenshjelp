@@ -25,6 +25,11 @@ import {
 
 type PracticeTopic = Pick<CourseTopic, "id" | "title" | "status">;
 
+const PRACTICE_MODES: ReadonlyArray<{ id: PracticeMode; label: string; hint: string }> = [
+	{ id: "auto", label: "Velg for meg", hint: "Ut fra hvor du mister poeng og hva som teller på eksamen. 1–4 temaer." },
+	{ id: "self", label: "Jeg velger selv", hint: "Kryss av temaene du vil øve på." },
+];
+
 const PRACTICE_LEVEL_HINT: Record<MockExamLevel, string> = {
 	exam: "Like tunge som eksamensoppgavene.",
 	easier: "Flere trinn og ingen feller.",
@@ -34,6 +39,13 @@ const PRACTICE_LEVEL_HINT: Record<MockExamLevel, string> = {
 /** The topics ticked when the window opens: the red and yellow ones. */
 export function defaultPracticeTopics(topics: readonly PracticeTopic[]): string[] {
 	return topics.filter((t) => t.status === "red" || t.status === "yellow").map((t) => t.id);
+}
+
+export type PracticeMode = "auto" | "self";
+
+/** «Velg for meg»'s request: always sendable — the agent chooses. */
+export function autoPracticeRequest(level: MockExamLevel, note: string): string {
+	return makePracticeSetText(level, [], note, { auto: true });
 }
 
 /** The request text, or null while nothing is picked or written. */
@@ -59,6 +71,8 @@ export function PracticeSetDialog({ code, open, onClose, onSend }: {
 	const [picked, setPicked] = useState<Set<string>>(new Set());
 	const [level, setLevel] = useState<MockExamLevel>("exam");
 	const [note, setNote] = useState("");
+	// «Velg for meg» is the default (owner, 2026-11-30).
+	const [mode, setMode] = useState<PracticeMode>("auto");
 
 	useEffect(() => {
 		if (!open) return;
@@ -67,6 +81,7 @@ export function PracticeSetDialog({ code, open, onClose, onSend }: {
 		setFailed(false);
 		setLevel("exam");
 		setNote("");
+		setMode("auto");
 		fetch(`/api/courses/${encodeURIComponent(code)}`)
 			.then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
 			.then((body: { course?: { topics?: PracticeTopic[] } }) => {
@@ -98,7 +113,9 @@ export function PracticeSetDialog({ code, open, onClose, onSend }: {
 	const backdrop = useBackdropDismiss(onClose);
 	if (!open) return null;
 
-	const request = topics ? practiceRequest(topics, picked, level, note) : note.trim() ? makePracticeSetText(level, [], note) : null;
+	const request = mode === "auto"
+		? autoPracticeRequest(level, note)
+		: topics ? practiceRequest(topics, picked, level, note) : note.trim() ? makePracticeSetText(level, [], note) : null;
 	const toggle = (id: string) =>
 		setPicked((prev) => {
 			const next = new Set(prev);
@@ -119,11 +136,34 @@ export function PracticeSetDialog({ code, open, onClose, onSend }: {
 			>
 				<div className="px-5 pt-5">
 					<h2 id="practice-set-title" className="font-title text-lg font-semibold">Lag øvingssett</h2>
-					<p className="mt-1 font-ui text-sm text-muted-foreground">4–6 eksamensoppgaver på bare temaene du velger, ca. én time. Rettes som en prøveeksamen, med poeng uten karakter.</p>
+					<p className="mt-1 font-ui text-sm text-muted-foreground">4–6 eksamensoppgaver på temaene du trenger mest, ca. én time. Rettes som en prøveeksamen, med poeng uten karakter.</p>
 				</div>
 
 				<div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
 					<fieldset>
+						<legend className="font-ui text-sm font-medium">Temaer</legend>
+						<div className="mt-2 flex flex-col gap-1">
+							{PRACTICE_MODES.map((m) => (
+								<label key={m.id} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent">
+									<input
+										type="radio"
+										name="practice-mode"
+										value={m.id}
+										checked={mode === m.id}
+										onChange={() => setMode(m.id)}
+										data-testid={`practice-mode-${m.id}`}
+										className="mt-0.5 size-4 shrink-0 accent-primary"
+									/>
+									<span className="min-w-0">
+										<span className="block font-ui text-sm">{m.label}</span>
+										<span className="block font-ui text-xs text-muted-foreground">{m.hint}</span>
+									</span>
+								</label>
+							))}
+						</div>
+					</fieldset>
+
+					<fieldset className="mt-5">
 						<legend className="font-ui text-sm font-medium">Nivå</legend>
 						<div className="mt-2 flex flex-col gap-1">
 							{MOCK_EXAM_LEVELS.map((l) => (
@@ -146,8 +186,9 @@ export function PracticeSetDialog({ code, open, onClose, onSend }: {
 						</div>
 					</fieldset>
 
+					{mode === "self" && (
 					<fieldset className="mt-5">
-						<legend className="font-ui text-sm font-medium">Temaer</legend>
+						<legend className="font-ui text-sm font-medium">Velg temaer</legend>
 						<p className="mt-0.5 font-ui text-xs text-muted-foreground">Røde og gule er krysset av. Fjern det du mestrer.</p>
 						{failed ? (
 							<p role="alert" className="mt-2 font-ui text-sm">Fant ikke temaene for faget. Skriv hva du vil øve på under.</p>
@@ -173,6 +214,7 @@ export function PracticeSetDialog({ code, open, onClose, onSend }: {
 							</div>
 						)}
 					</fieldset>
+					)}
 
 					<div className="mt-5">
 						<label htmlFor="practice-note" className="block font-ui text-sm font-medium">Noe spesielt?</label>

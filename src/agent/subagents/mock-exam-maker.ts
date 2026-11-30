@@ -12,6 +12,9 @@ import {
 	MOCK_EXAM_LEVEL_LABEL,
 	mockExamHistoryText,
 	mockExamProblems,
+	practiceRecordText,
+	PRACTICE_AUTO_MAX_TOPICS,
+	PRACTICE_REASON_MAX_CHARS,
 	untestedTopics,
 	withSvgNamespace,
 	type MockExam,
@@ -79,6 +82,10 @@ export const mockExamSubmitSchema = Type.Object({
 	tasks: Type.Array(taskSchema),
 	basedOn: Type.Array(Type.String(), { description: "The paths of the past exams and solutions you read." }),
 	focusTopicIds: Type.Optional(Type.Array(Type.String(), { description: "The topic ids you gave extra weight." })),
+	practiceChoice: Type.Optional(Type.Array(Type.Object({
+		topicId: Type.String({ description: "A course topic id you chose, copied from the topic list." }),
+		reason: Type.String({ description: "Why, in ONE short line of Norwegian addressed to him (du), with the evidence: points lost, status, the mistake that recurs. E.g. «Mistet 9 av 12 p på to prøver, og du glemmer å vise at følgen er monoton»." }),
+	}), { description: "ONLY for «Velg for meg» (see 2e): the 1–4 topics you chose for the øvingssett, each with its reason. Leave it out otherwise." })),
 	gradeScale: Type.Optional(Type.Object({
 		source: Type.String({ description: "Where the material states the scale (file path and page)." }),
 		bands: Type.Array(Type.Object({ grade: Type.String(), minPercent: Type.Number() })),
@@ -134,6 +141,16 @@ He asked for a short practice set on the topics he picked, not a whole paper. Th
 - Vary from his earlier mock exams and practice sets the same way (2b): new variants, never a task he has had.
 - Title: «Øvingssett i <course code>: <the topics in a few words>». The cover is not printed, but fill it as usual (date, aids, duration).
 - The level (2c) applies the same way.
+
+## 2e. «Velg for meg» (only when the prompt says "Velg for meg")
+
+He let you choose the topics. The prompt gives his record per topic and, in the grader's own words, every part he lost points on. Choose, then write the set by 2d on the topics you chose:
+- Weakness × exam relevance. Weakness is the points he lost on the topic (the share and the amount), a red or yellow status and its note. Relevance is the topic's relevance (1–3) and how often the past papers examine it. A weak topic that counts a lot on the exam comes first; a weak topic that barely appears on the exam comes after it; a green topic he loses nothing on is not chosen.
+- Choose 1–${PRACTICE_AUTO_MAX_TOPICS} topics: one when a single weakness stands far above the rest, more when his weak spots are spread.
+- Mistakes that recur in the grader's words (a sign error, a conclusion he never states, a step he skips) are what the set must train: write tasks where exactly that step decides the points, and name the mistake in the reason.
+- No graded papers and no status yet: choose the most exam-relevant topics, and say so in the reason («Ingen rettinger ennå: …»).
+- His «Spesielt» note, if any, steers the tasks inside the topics you choose; if it names a topic, choose it.
+- Submit practiceChoice: one entry per chosen topic — its id and the reason, one short line in Norwegian to him (du) with the evidence (at most ${PRACTICE_REASON_MAX_CHARS} characters; math in $…$). Every task's topicIds lie within your choice, and every chosen topic gets at least one task. The reasons are shown to him in the app, never on the paper.
 
 ## 3. Figures
 
@@ -215,7 +232,12 @@ export function mockExamMakerPrompt(input: MockExamMakerInput): string {
 		lines.push("", "Topics no mock exam has examined yet (most exam-relevant first):");
 		lines.push(untested.length === 0 ? "- (none — every topic has been examined at least once)" : untested.map((t) => `- [${t.id}] ${t.title} — relevance ${t.weight}`).join("\n"));
 	}
-	if (input.practice) {
+	if (input.practice?.auto) {
+		lines.push("", "Kind: øvingssett (see 2d) — a short practice set, not a full paper. Velg for meg (see 2e): YOU choose its topics.");
+		if (course.topics.length === 0) lines.push("The course has no topic list: choose by the past papers and his note, and leave practiceChoice out.");
+		else lines.push(practiceRecordText(course.topics, exams, input.history?.results ?? []));
+		lines.push(`Spesielt (his note): ${input.practice.note?.trim() ? input.practice.note.trim() : "(none)"}`);
+	} else if (input.practice) {
 		const picked = course.topics.filter((t) => input.practice!.topicIds.includes(t.id));
 		lines.push("", "Kind: øvingssett (see 2d) — a short practice set, not a full paper.");
 		lines.push("Picked topics (every task on one of these):");
@@ -295,6 +317,9 @@ export async function runMockExamMaker(input: MockExamMakerInput, opts: MockExam
 				basedOn: raw.basedOn ?? [],
 				...(raw.focusTopicIds && raw.focusTopicIds.length > 0 ? { focusTopicIds: raw.focusTopicIds } : {}),
 				...(raw.gradeScale ? { gradeScale: raw.gradeScale } : {}),
+				...(raw.practiceChoice !== undefined
+					? { practiceChoice: raw.practiceChoice.map((c) => ({ topicId: c.topicId.trim(), reason: c.reason.trim() })) }
+					: {}),
 			};
 			return draft;
 		},

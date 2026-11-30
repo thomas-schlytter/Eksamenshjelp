@@ -29,7 +29,10 @@ const { createJobRunner, mockExamModelOverride } = await import("../src/agent/su
 const { mockExamTools } = await import("../src/agent/tools/mock-exam.ts");
 const { tinyPdf } = await import("./helpers/tiny-pdf.ts");
 const { mockExamPoints } = await import("../components/courses/course-summary.ts");
-const { defaultPracticeTopics, practiceRequest } = await import("../components/mock-exams/practice-dialog.tsx");
+const { defaultPracticeTopics, practiceRequest, autoPracticeRequest } = await import("../components/mock-exams/practice-dialog.tsx");
+const { MockExamReviewPage } = await import("../components/mock-exams/review-page.tsx");
+const { MockExamCard } = await import("../components/artifacts/mock-exam-card.tsx");
+import { renderToStaticMarkup } from "react-dom/server";
 
 import type { MockExam, MockExamDraft, MockExamPartGradeInput } from "../src/core/mock-exam.ts";
 import type { JobRecord, SteerMessage } from "../src/core/contracts.ts";
@@ -236,5 +239,144 @@ describe("the job", () => {
 		const result = (delivered[0]!.details as { result: import("../src/core/mock-exam.ts").MockExamJobResult }).result;
 		assert.equal(result.practice, true);
 		assert.match(String(delivered[0]!.content), /^The øvingssett is ready: .* \(2 pages\)/s);
+	});
+});
+
+// ─── «Velg for meg» (owner, 2026-11-30) ─────────────────────────────────────
+
+const choice = [
+	{ topicId: "grenser", reason: "Mistet 9 av 12 p, og du glemmer å vise at $f$ er kontinuerlig i $x=0$" },
+	{ topicId: "ode", reason: "Rød, og retteren skriver «fortegnsfeil» på to prøver" },
+];
+const auto = { topicIds: [] as string[], auto: true as const };
+
+function autoDraft(): MockExamDraft {
+	return { ...practiceDraft(), practiceChoice: choice };
+}
+
+describe("«Velg for meg»", () => {
+	it("the request says the AI chooses, with the level and the note, and is always sendable", () => {
+		assert.equal(
+			core.makePracticeSetText("harder", ["Ignoreres"], "Mest ODE.", { auto: true }),
+			"Lag et øvingssett for meg (nivå: Vanskeligere). Velg temaene for meg. Spesielt: Mest ODE.",
+		);
+		assert.equal(autoPracticeRequest("exam", ""), "Lag et øvingssett for meg (nivå: Som eksamen). Velg temaene for meg.");
+	});
+
+	it("1–4 chosen topics, each with a one-line reason, and the tasks stay on them", () => {
+		const known = { topicIds: TOPICS.map((t) => t.id), practice: auto };
+		assert.deepEqual(core.mockExamProblems(autoDraft(), known), []);
+		const join = (d: MockExamDraft) => core.mockExamProblems(d, known).join("; ");
+		assert.match(join(practiceDraft()), /practiceChoice is missing/);
+		assert.match(join({ ...autoDraft(), practiceChoice: [...choice, { topicId: "taylor", reason: "x" }, { topicId: "derivasjon", reason: "y" }, { topicId: "grenser", reason: "z" }] }), /at most 4 topics.*chosen twice/s);
+		assert.match(join({ ...autoDraft(), practiceChoice: [{ topicId: "rekker", reason: "x" }, ...choice] }), /practiceChoice "rekker": not a topic of this course/);
+		assert.match(join({ ...autoDraft(), practiceChoice: [{ topicId: "grenser", reason: " " }, choice[1]!] }), /practiceChoice "grenser": reason is empty/);
+		assert.match(join({ ...autoDraft(), practiceChoice: [{ topicId: "grenser", reason: "x".repeat(201) }, choice[1]!] }), /reason is 201 characters/);
+		const outside = autoDraft();
+		outside.tasks[0] = task("1", "taylor");
+		assert.match(join(outside), /task "1": taylor is not among the topics you chose/);
+		assert.match(join({ ...autoDraft(), practiceChoice: [...choice, { topicId: "derivasjon", reason: "Gul" }] }), /practiceChoice "derivasjon": no task practises it/);
+		assert.match(core.mockExamProblems(autoDraft(), { topicIds: TOPICS.map((t) => t.id), practice }).join("; "), /only for «Velg for meg»/, "not when he picked himself");
+		assert.match(core.mockExamProblems(autoDraft(), { topicIds: TOPICS.map((t) => t.id) }).join("; "), /only for «Velg for meg»/, "not on a mock exam");
+		const untagged = practiceDraft();
+		untagged.tasks = untagged.tasks.map(({ topicIds: _t, ...rest }) => rest);
+		assert.deepEqual(core.mockExamProblems(untagged, { topicIds: [], practice: auto }), [], "no topic list: nothing to choose");
+		assert.match(core.mockExamProblems({ ...untagged, practiceChoice: choice }, { topicIds: [], practice: auto }).join("; "), /no topic list — leave practiceChoice out/);
+	});
+
+	it("the maker reads his record: relevance, status, points lost and the grader's words", () => {
+		const e = practiceExam("mx_ps_0003");
+		const result = core.computeMockExamResult(
+			e,
+			e.tasks.map((t) => ({ part: t.number, points: t.number === "1" ? 3 : 10, comment: t.number === "1" ? "Grensen er riktig, men kontinuiteten vises ikke." : "Ok.", missing: t.number === "1" ? "Vis at $f(0)$ finnes." : "" })),
+			{ id: "mr_ps_0003", gradedAt: "2026-11-29T12:00:00.000Z", source: "digital", summary: "S." },
+		);
+		const text = core.practiceRecordText(TOPICS, [e], [result]);
+		assert.match(text, /- \[grenser\] Grenseverdier og kontinuitet — relevance 3 — red — lost 7 of 20 over 1 graded paper/);
+		assert.match(text, /- \[ode\] Differensialligninger — relevance 3 — green — lost nothing \(20 possible over 1 graded paper\)/);
+		assert.match(text, /- \[taylor\] .* — never graded/);
+		assert.match(text, /- \[grenser\] Oppgave 1, 2026-11-29: 3 of 10 — Grensen er riktig, men kontinuiteten vises ikke\. Manglet: Vis at \$f\(0\)\$ finnes\./);
+		assert.match(core.practiceRecordText(TOPICS, [], []), /- \(no graded mock exam yet\)/);
+
+		const course = { code: "TMA4400", name: "Matematikk 1", exam: {}, sources: [], topics: TOPICS, content: "", learningOutcome: "" };
+		const prompt = mockExamMakerPrompt({ course: course as never, today: "2026-11-30", practice: { ...auto, note: "Mest ODE" }, history: { exams: [e], results: [result] } });
+		assert.match(prompt, /Velg for meg \(see 2e\): YOU choose its topics/);
+		assert.match(prompt, /His record per topic/);
+		assert.match(prompt, /Spesielt \(his note\): Mest ODE/);
+		assert.ok(!prompt.includes("Picked topics"));
+	});
+
+	it("«Valgt for deg» on the card and the review page, typeset; never on the paper", () => {
+		const e: MockExam = { ...practiceExam("mx_ps_0004"), practice: { topicIds: ["grenser", "ode"], auto: true, reasons: choice } };
+		const titles = Object.fromEntries(TOPICS.map((t) => [t.id, t.title]));
+		const job = core.mockExamJobResult(e, { pdfPath: "/x.pdf" }, titles);
+		assert.deepEqual(job.chosen?.map((c) => c.title), ["Grenseverdier og kontinuitet", "Differensialligninger"]);
+		assert.equal(core.mockExamJobResult(practiceExam(), {}, titles).chosen, undefined, "only «Velg for meg»");
+		const card = renderToStaticMarkup(<MockExamCard result={job} />);
+		assert.match(card, /Valgt for deg/);
+		assert.match(card, /Grenseverdier og kontinuitet: /);
+		assert.match(card.slice(card.indexOf("chosen-for-you")), /class="katex"/);
+		const result = core.computeMockExamResult(e, fullGrades(e), { id: "mr_ps_0004", gradedAt: "2026-11-30T10:00:00.000Z", source: "digital", summary: "S." });
+		const page = renderToStaticMarkup(<MockExamReviewPage code="TMA4400" courseName="Matematikk 1" exam={e} answers={null} result={result} topicTitles={titles} />);
+		assert.match(page, /data-testid="chosen-for-you"/);
+		assert.match(page, /Rød, og retteren skriver «fortegnsfeil» på to prøver/);
+		const paper = mockExamHtml(core.publicMockExam(e), { katexCss: "" });
+		assert.ok(!paper.includes("Valgt for deg") && !paper.includes("fortegnsfeil"), "the reasons stay off the PDF");
+		assert.match(core.mockExamSteerText(job), /topics chosen for him \(«Velg for meg»\): Grenseverdier og kontinuitet; Differensialligninger/);
+		assert.match(core.mockExamSteerText(job), /don't repeat those reasons/);
+	});
+
+	it("the job: the tool passes auto on, the maker must choose, and the choice is stored", async () => {
+		const spawned: unknown[] = [];
+		const tools = mockExamTools({
+			chatId: "c1", code: "TMA4400", jobStore: fakeJobStore(),
+			spawn: (_job, input) => void spawned.push(input),
+			examTitle: () => null, submittedInApp: () => false,
+		});
+		await tools.mock_exam!.execute("a", { level: "harder", practice: { topics: ["Ignoreres"], auto: true, note: " Mest ODE " } }, undefined);
+		assert.deepEqual(spawned, [{ code: "TMA4400", level: "harder", practice: { topics: [], note: "Mest ODE", auto: true } }]);
+
+		let prompt = "";
+		let refusal = "";
+		mockExamModelOverride.current = fauxEngine([
+			(context) => {
+				prompt = JSON.stringify(context.messages);
+				return fauxAssistantMessage([fauxToolCall("submit_mock_exam", practiceDraft() as unknown as ToolCall["arguments"], { id: "s1" })], { stopReason: "toolUse" });
+			},
+			(context) => {
+				refusal = JSON.stringify(context.messages.at(-1));
+				return fauxAssistantMessage([fauxToolCall("submit_mock_exam", autoDraft() as unknown as ToolCall["arguments"], { id: "s2" })], { stopReason: "toolUse" });
+			},
+		]);
+		pdfPrinterOverride.current = async () => Buffer.from(tinyPdf([{}, {}]));
+		const course = { code: "TMA4400", name: "Matematikk 1", exam: {}, sources: [], topics: TOPICS, content: "", learningOutcome: "" };
+		const delivered: SteerMessage[] = [];
+		const jobStore = fakeJobStore();
+		const runner = createJobRunner({
+			chatStore,
+			jobStore,
+			deliver: async (s) => void delivered.push(s),
+			mockExams: {
+				course: (code) => (code === "TMA4400" ? (course as never) : null),
+				today: () => "2026-11-30",
+				newExamId: () => "mx_ps_0005",
+				newResultId: () => "mr_ps_0005",
+				saveExam: store.saveMockExam,
+				renderPdf: renderMockExamPdf,
+				getExam: store.getMockExam,
+				answers: store.getMockExamAnswers,
+				saveResult: store.saveMockExamResult,
+				history: (code) => ({ exams: store.listMockExams(code), results: store.listMockExamResults(code) }),
+			},
+		});
+		const job = jobStore.createJob({ kind: "mockExam", chatId: "c1", toolCallId: "t1", input: { code: "TMA4400", practice: { topics: [], note: "Mest ODE", auto: true } } });
+		await runner.runJob(job.id);
+		assert.match(prompt, /Velg for meg \(see 2e\)/);
+		assert.match(refusal, /practiceChoice is missing/);
+		const stored = store.getMockExam("TMA4400", "mx_ps_0005");
+		assert.deepEqual(stored?.practice, { topicIds: ["grenser", "ode"], auto: true, note: "Mest ODE", reasons: choice });
+		assert.ok(!("practiceChoice" in (stored ?? {})), "the choice lives in practice only");
+		const result = (delivered[0]!.details as { result: import("../src/core/mock-exam.ts").MockExamJobResult }).result;
+		assert.deepEqual(result.chosen?.map((c) => c.title), ["Grenseverdier og kontinuitet", "Differensialligninger"]);
 	});
 });

@@ -271,8 +271,9 @@ export interface MockExamToolInput {
 	level?: "easier" | "exam" | "harder";
 	/** Present = an øvingssett (owner, 2026-11-29): the topics he picked
 	 *  (titles or ids, as the request named them — the runner resolves
-	 *  them) and his «Spesielt: …» note. */
-	practice?: { topics: string[]; note?: string };
+	 *  them) and his «Spesielt: …» note. auto = «Velg for meg» (owner,
+	 *  2026-11-30): the generator chooses the topics (topics []). */
+	practice?: { topics: string[]; note?: string; auto?: true };
 }
 
 /** The grader's input (fase 6): no files = the digital answers given in

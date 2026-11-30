@@ -52,8 +52,11 @@ export const mockExamInputSchema = Type.Object({
 		Type.Object(
 			{
 				topics: Type.Array(Type.String(), {
-					description: "The topics he picked, exactly as the request names them («Temaer: A; B» → [\"A\", \"B\"]). Course topic ids also work.",
+					description: "The topics he picked, exactly as the request names them («Temaer: A; B» → [\"A\", \"B\"]). Course topic ids also work. [] with «Velg temaene for meg».",
 				}),
+				auto: Type.Optional(Type.Boolean({
+					description: "true when the request says «Velg temaene for meg»: the generator chooses the topics from his weak spots and their exam relevance (topics []).",
+				})),
 				note: Type.Optional(Type.String({ description: "«Spesielt: …» — what he wants to practise in particular, in his words." })),
 			},
 			{
@@ -81,7 +84,8 @@ const MOCK_EXAM_DESCRIPTION =
 	"the learner's red and yellow topics and varying from his earlier mock exams, at the level he asked for, with a hidden answer key, and prints it as a PDF. The learner gets a card with «Åpne PDF», " +
 	"«Svar i appen» and «Legg inn besvarelse». Call it when he asks for a mock exam (also via the «Lag prøveeksamen» button, which " +
 	"sends that request). For an ØVINGSSETT («Lag et øvingssett for meg …», from the «Øvingssett» window) pass `practice` with the topics " +
-	"and the note from his message: the same agent then writes 4–6 tasks on just those topics. The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the finished exam " +
+	"and the note from his message: the same agent then writes 4–6 tasks on just those topics. «Velg temaene for meg» in the request = " +
+	"`practice: { topics: [], auto: true }` (plus the note): the agent chooses the topics from his weak spots. The call is ASYNC and fire-and-forget — it resolves immediately and your turn continues; the finished exam " +
 	"arrives later as a new message. Takes several minutes. You never see the key; do not draft tasks yourself meanwhile.";
 
 const GRADE_DESCRIPTION =
@@ -113,7 +117,10 @@ export function mockExamTools(ctx: MockExamToolContext): Record<string, AgentToo
 			const level = input.level === "easier" || input.level === "harder" ? input.level : undefined;
 			const topics = (input.practice?.topics ?? []).map((t) => t.trim()).filter(Boolean);
 			const note = input.practice?.note?.trim();
-			const practice = input.practice && (topics.length > 0 || note) ? { topics, ...(note ? { note } : {}) } : undefined;
+			const auto = input.practice?.auto === true;
+			const practice = input.practice && (auto || topics.length > 0 || note)
+				? { topics: auto ? [] : topics, ...(note ? { note } : {}), ...(auto ? { auto: true as const } : {}) }
+				: undefined;
 			return dispatch(ctx, "mockExam", toolCallId, {
 				code: ctx.code,
 				...(focus ? { focus } : {}),
