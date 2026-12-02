@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
 	assistantVisibleText,
+	foldsOnScroll,
 	holdsReserve,
 	isPersistedMessageId,
 	practiceArrivalExpanded,
@@ -185,5 +186,21 @@ describe("probeArrivalExpanded — how a probe question lands", () => {
 
 	it("scrolled up in history: arrive already-collapsed (owner ruling)", () => {
 		assert.equal(probeArrivalExpanded(false), false);
+	});
+});
+describe("foldsOnScroll — the open dock and the learner's scroll (02.12.2026, kveld)", () => {
+	const away = { distance: 400, revealing: false, left: true, following: false };
+	it("folds an arrival that opened by itself when he scrolls up", () => {
+		assert.equal(foldsOnScroll({ ...away, openedByHand: false }), true);
+	});
+	it("keeps a question or problem he opened himself open while he reads old answers", () => {
+		assert.equal(foldsOnScroll({ ...away, openedByHand: true }), false);
+	});
+	it("never folds near the bottom or while an at-bottom reveal settles", () => {
+		assert.equal(foldsOnScroll({ ...away, distance: 40, openedByHand: false }), false);
+		assert.equal(foldsOnScroll({ ...away, revealing: true, openedByHand: false }), false);
+	});
+	it("does not fold while he still follows at the bottom", () => {
+		assert.equal(foldsOnScroll({ distance: 400, revealing: false, left: false, following: true, openedByHand: false }), false);
 	});
 });

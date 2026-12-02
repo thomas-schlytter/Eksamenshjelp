@@ -2179,7 +2179,8 @@ export function Chat({
  * is open (a shrinking tail would reintroduce the clamp).
  *
  * Collapse: scroll up past COLLAPSE_DIST and the dock folds into a slim bar;
- * click it (or scroll back to the bottom) to re-expand. The question form
+ * click it to open it where the learner is (no scroll, 02.12.2026), or scroll
+ * back to the bottom to re-expand. The question form
  * stays MOUNTED while collapsed (hidden, not unmounted) so a half-made
  * selection survives.
  */
@@ -2280,6 +2281,18 @@ export function holdsReserve(next: number, current: number, docked: boolean, lef
  */
 export function probeArrivalExpanded(following: boolean): boolean {
 	return following;
+}
+
+/**
+ * Does this scroll fold the open dock to its bar? (02.12.2026, kveld) The
+ * learner left the bottom (distance past COLLAPSE_DIST, and stick-to-bottom
+ * or his own scroll agrees), no at-bottom reveal is settling, and he did
+ * not open this question or problem himself. Opened by hand (bar click,
+ * the reveal invitation, Enter) it stays open while he scrolls up to read
+ * old answers, until the next one lands. Pure for tests.
+ */
+export function foldsOnScroll(s: { distance: number; revealing: boolean; left: boolean; following: boolean; openedByHand: boolean }): boolean {
+	return s.distance > COLLAPSE_DIST && !s.revealing && !s.openedByHand && (s.left || !s.following);
 }
 
 /**
@@ -2467,6 +2480,11 @@ function DockOverlay({
 	// starts in its initial state — no scroll, no morph.
 	// A new practice problem is the same motion class (02.12.2026).
 	const arrivalKey = pendingId ?? practiceId;
+	const arrivalKeyRef = useRef(arrivalKey);
+	arrivalKeyRef.current = arrivalKey;
+	// The question/problem the learner opened by hand (foldsOnScroll): only
+	// the one still in the dock counts, so the next arrival folds normally.
+	const openedByHandRef = useRef<string | null>(null);
 	const initialArrivalRef = useRef(arrivalKey);
 	useEffect(() => {
 		if (!arrivalKey || arrivalKey === initialArrivalRef.current) return;
@@ -2613,7 +2631,8 @@ function DockOverlay({
 		return () => root.removeEventListener("wheel", onWheel);
 	}, [scrollRef, leave]);
 
-	// Explicit expand (bar click): the smooth scroll to the bottom takes
+	// The at-bottom ARRIVAL reveal (no longer the bar click, which opens in
+	// place since 02.12.2026): the smooth scroll to the bottom takes
 	// hundreds of ms, during which the position is still legitimately inside
 	// the collapse zone — the machine would instantly re-collapse the dock
 	// (open → snap shut → reopen at the bottom, the flicker). Suppress the
@@ -2635,10 +2654,18 @@ function DockOverlay({
 			expandIntentRef.current = false;
 		});
 	};
+	// Explicit open (bar click, the reveal invitation, Enter): opens WHERE
+	// THE LEARNER IS (owner, 02.12.2026 kveld). Scrolled up reading old
+	// answers, the view stays put; the dock no longer drags him to the
+	// bottom, and it stays open while he scrolls (foldsOnScroll). At the
+	// bottom the library's lock keeps following the growth as before.
+	const openWhereHeIs = () => {
+		openedByHandRef.current = arrivalKeyRef.current;
+		setExpanded(true);
+	};
 	const expandAndReveal = () => {
 		setRevealed(true); // the teach-check invitation was accepted (W5)
-		setExpanded(true);
-		void suppressFoldDuringReveal();
+		openWhereHeIs();
 	};
 	const expandAndRevealRef = useRef(expandAndReveal);
 	expandAndRevealRef.current = expandAndReveal;
@@ -2694,7 +2721,17 @@ function DockOverlay({
 				// needs the distance AND stick-to-bottom agreeing the learner
 				// left the bottom (or the learner having scrolled away himself,
 				// read live: the render-time followingRef can lag this event).
-				if (d > COLLAPSE_DIST && !expandIntentRef.current && (leftRef.current || !followingRef.current)) setExpanded(false);
+				const openedByHand = openedByHandRef.current !== null && openedByHandRef.current === arrivalKeyRef.current;
+				if (
+					foldsOnScroll({
+						distance: d,
+						revealing: expandIntentRef.current,
+						left: leftRef.current,
+						following: followingRef.current,
+						openedByHand,
+					})
+				)
+					setExpanded(false);
 			} else if (d < EXPAND_DIST) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
@@ -2848,10 +2885,7 @@ function DockOverlay({
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string; hints?: unknown }}
 									expanded={expanded}
-									onExpand={() => {
-										setExpanded(true);
-										void suppressFoldDuringReveal();
-									}}
+									onExpand={openWhereHeIs}
 									onSubmit={onSubmitThinking}
 									onEscape={dictationCancel}
 									compactionRunning={compactionRunning}
