@@ -566,3 +566,30 @@ test("browser-only sign-in is disabled; foreground toolbar has no plan badge or 
  fixture(connected(false)); await mount(<ModelControl />); assert.match(byTest("stats-model").textContent!, /gpt/i);
  assert(!document.body.textContent?.includes("Using ChatGPT plan")); assert(!document.body.textContent?.includes("Tillat bruk i bakgrunnen"));
 });
+
+async function pressEscape() { await act(async () => { const event = new window.Event("keydown", { bubbles: true }); Object.defineProperty(event, "key", { value: "Escape" }); document.dispatchEvent(event); }); }
+async function clickBackdrop() {
+ await act(async () => {
+  const backdrop = byTest("chatgpt-dialog-backdrop");
+  for (const type of ["pointerdown", "pointerup", "click"]) { const event = new window.Event(type, { bubbles: true }); Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true }, button: { value: 0 } }); backdrop.dispatchEvent(event); }
+ });
+}
+
+test("a sign-in waiting in the browser survives Escape and backdrop clicks; only «Avbryt» stops it", async () => {
+ const f = fixture(); await mount(); await begin();
+ assert(f.status.pending);
+ assert.match(byTest("chatgpt-account-dialog").textContent ?? "", /Venter på innlogging i nettleseren … Fullfør den der, eller trykk «Avbryt» for å stoppe\./);
+ await pressEscape(); assert(byTest("chatgpt-account-dialog")); assert.equal(f.calls.cancel, 0);
+ await clickBackdrop(); assert(byTest("chatgpt-account-dialog")); assert.equal(f.calls.cancel, 0); assert(f.status.pending);
+ await click(button("Avbryt", byTest("chatgpt-account-dialog"))); assert.equal(f.calls.cancel, 1);
+ assert(!document.querySelector('[data-testid="chatgpt-account-dialog"]'));
+});
+
+test("before a sign-in starts, Escape and the backdrop still close the dialog without cancelling anything", async () => {
+ const f = fixture(); await mount();
+ await click(byTest("chatgpt-login")); await pressEscape();
+ assert(!document.querySelector('[data-testid="chatgpt-account-dialog"]'));
+ await click(byTest("chatgpt-login")); await clickBackdrop();
+ assert(!document.querySelector('[data-testid="chatgpt-account-dialog"]'));
+ assert.equal(f.calls.cancel, 0); assert.equal(f.calls.login.length, 0);
+});

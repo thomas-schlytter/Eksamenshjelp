@@ -27,6 +27,7 @@
 const { app, BrowserWindow, Menu, Notification, ipcMain, nativeTheme, session, shell } = require("electron");
 const { createChatGPT, fileStore } = require("./chatgpt.cjs");
 const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt-ipc.cjs");
+const { mergePath, readLoginShellPath } = require("./shell-path.cjs");
 const { createSubscriptions, loadSubscriptionSDK } = require("./subscriptions.cjs");
 const { attachSubscriptionChild, subscriptionControl } = require("./subscription-ipc.cjs");
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
@@ -705,6 +706,10 @@ function installMenu() {
 }
 
 async function main() {
+	// Finder/Dock launches get a minimal PATH; the login shell knows where
+	// node and claude live (nvm, Volta, fnm, asdf, Homebrew). Read once, in
+	// parallel with app start-up, and applied before the server is spawned.
+	const loginShellPath = app.isPackaged && process.platform !== "win32" ? readLoginShellPath() : Promise.resolve(null);
 	app.on("window-all-closed", () => {
 		chatgpt?.pause();
 		subscriptions?.pause();
@@ -734,6 +739,8 @@ async function main() {
 		chatgpt = createChatGPT({
 			store: fileStore(path.join(app.getPath("userData"), "chatgpt-credentials.json")),
 			openExternal: (target) => shell.openExternal(target),
+			// Outcomes and error codes only; chatgpt.cjs never passes tokens or account data here.
+			log: (line) => log(`chatgpt: ${line}`),
 			onChange: (value) => {
 				chatgptChild?.send(value);
 				for (const win of BrowserWindow.getAllWindows()) win.webContents.send("lh:chatgpt:changed");
@@ -749,6 +756,11 @@ async function main() {
 			},
 		});
 		await subscriptions.ready;
+		const shellPath = await loginShellPath;
+		if (shellPath) {
+			process.env.PATH = mergePath(shellPath, process.env.PATH);
+			log(`PATH: login shell PATH applied (${process.env.PATH.split(":").length} entries)`);
+		} else if (app.isPackaged && process.platform !== "win32") log("PATH: login shell PATH unavailable, keeping the app's own");
 		log(`starting server: ${serverEntry()}`);
 		log(`data dir: ${DATA_DIR()}${fs.existsSync(AUTH_FILE()) ? " · auth.json: present" : " · auth.json: ABSENT (no BYOK keys yet)"}`);
 		await startServer(new URL(url).port);

@@ -99,7 +99,25 @@ function allowedAuthEndpoint(value) {
 	} catch { return false; }
 }
 
-function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch, onChange = () => {}, timeoutMs = 180000 }) {
+/** Safe log token: OAuth error codes, HTTP statuses and library error codes only. */
+const logSafe = (value) => String(value).replace(/[^\w.-]/g, "").slice(0, 60) || "-";
+/** One extra attempt only for transport failures and 5xx, never for a 4xx answer. */
+const transient = (err) => err?.code === "network" && (err.status === undefined || err.status >= 500);
+/** Log line for a failure: code, step, HTTP status and OAuth code. Never tokens or account data. */
+function describeFailure(err) {
+	const parts = [`code=${logSafe(err?.code || "unknown")}`];
+	if (err?.step) parts.push(`step=${logSafe(err.step)}`);
+	if (err?.status) parts.push(`status=${logSafe(err.status)}`);
+	if (err?.oauthCode) parts.push(`oauth=${logSafe(err.oauthCode)}`);
+	if (err?.detail) parts.push(`detail=${logSafe(err.detail)}`);
+	return parts.join(" ");
+}
+
+// First sign-in with password, two-factor and consent can take many minutes.
+// The user can always stop it with «Avbryt»; this only frees the callback port.
+const LOGIN_TIMEOUT_MS = 15 * 60 * 1000;
+
+function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch, onChange = () => {}, timeoutMs = LOGIN_TIMEOUT_MS, retryDelayMs = 500, log = () => {} }) {
 	let state;
 	let init;
 	let queue = Promise.resolve();
@@ -217,24 +235,39 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 			if (!response.ok) {
 				const body = await response.json().catch(() => ({}));
 				const oauthCode = typeof body.error === "string" ? body.error : body.error?.code;
-				throw Object.assign(fail(oauthCode === "invalid_grant" || response.status === 401 || response.status === 403 ? "expired" : "network"), { oauthCode });
+				throw Object.assign(fail(oauthCode === "invalid_grant" || response.status === 401 || response.status === 403 ? "expired" : "network"), { oauthCode, status: response.status });
 			}
 			return await response.json();
 		} catch (err) { throw err.code ? err : fail("network"); }
 	}
-	async function identity(idToken, clientId, nonce, expectedSubject) {
+	/** Run `attempt` (which must create its own timeout) and repeat it once after a transient failure. */
+	async function retryOnce(attempt, step, aborted = () => false) {
+		try { return await attempt(); } catch (err) {
+			if (aborted() || !transient(err)) throw err;
+			log(`${step}: retrying once after ${describeFailure(err)}`);
+			await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+			if (aborted()) throw err;
+			return attempt();
+		}
+	}
+	async function identity(idToken, clientId, nonce, expectedSubject, aborted) {
+		const failed = (code, fields) => Object.assign(fail(code), fields);
+		let jose;
+		try { jose = await import("jose"); } catch { throw failed("identity", { step: "jose" }); }
+		let keys;
+		// Fixed, documented JWKS origin; never follow a discovery-supplied URL.
+		try { keys = await retryOnce(() => json(JWKS), "jwks", aborted); }
+		catch (err) { throw failed(err.code === "network" ? "network" : "identity", { step: "jwks", status: err.status }); }
+		let payload;
 		try {
-			const { jwtVerify, createLocalJWKSet } = await import("jose");
-			// Fixed, documented JWKS origin; never follow a discovery-supplied URL.
-			const keys = await json(JWKS);
-			const { payload } = await jwtVerify(idToken, createLocalJWKSet(keys), {
+			({ payload } = await jose.jwtVerify(idToken, jose.createLocalJWKSet(keys), {
 				issuer: ISSUER, audience: clientId, algorithms: ["RS256"],
 				requiredClaims: ["sub", "exp", "iat"], clockTolerance: 5,
-			});
-			if (typeof payload.sub !== "string" || !payload.sub || (nonce !== undefined && payload.nonce !== nonce) || (expectedSubject && payload.sub !== expectedSubject)) throw fail("identity");
-			if ((payload.azp !== undefined && payload.azp !== clientId) || (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId)) throw fail("identity");
-			return { subject: payload.sub, email: typeof payload.email === "string" ? payload.email : undefined };
-		} catch { throw fail("identity"); }
+			}));
+		} catch (err) { throw failed("identity", { step: "id-token", detail: err?.code }); }
+		if (typeof payload.sub !== "string" || !payload.sub || (nonce !== undefined && payload.nonce !== nonce) || (expectedSubject && payload.sub !== expectedSubject)) throw failed("identity", { step: "claims" });
+		if ((payload.azp !== undefined && payload.azp !== clientId) || (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId)) throw failed("identity", { step: "claims" });
+		return { subject: payload.sub, email: typeof payload.email === "string" ? payload.email : undefined };
 	}
 	function tokenSet(body, previous) {
 		const scopes = typeof body.scope === "string" ? body.scope.split(/\s+/) : previous?.scopes;
@@ -270,6 +303,7 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 		let consumed = false;
 		const cleanup = () => { clearTimeout(timer); listener.close(); listener.closeAllConnections(); };
 		const cancel = (code = "cancelled") => {
+			if (!abort.signal.aborted) log(code === "cancelled" ? "login cancelled" : code === "timeout" ? `login timed out after ${Math.round(timeoutMs / 60000)} min` : `login failed: code=${logSafe(code)} step=start`);
 			abort.abort();
 			cleanup();
 			if (pending?.abort === abort) pending = null;
@@ -279,6 +313,7 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 		};
 		pending = { abort, cancel };
 		lastError = null;
+		log(`login started (${selected ? "returning account" : "new account"})`);
 		notify();
 		try {
 			await new Promise((resolve, reject) => {
@@ -298,21 +333,30 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 				// Reject duplicate parameters and unsolicited callbacks without consuming a valid pending attempt.
 				if (["state", "code", "client_id", "error"].some((key) => params.getAll(key).length > 1) || params.get("state") !== expectedState) { res.writeHead(400).end("Innloggingen kunne ikke bekreftes."); return; }
 				consumed = true;
-				res.writeHead(200, { "content-type": "text/plain; charset=utf-8" }).end("Gå tilbake til Eksamenshjelp for å se resultatet av innloggingen. Du kan lukke denne fanen.");
-				cleanup();
+				// Stop listening now, but let this page reach the browser before
+				// the remaining sockets are closed.
+				clearTimeout(timer);
+				listener.close();
+				const closeSockets = () => listener.closeAllConnections();
+				setTimeout(closeSockets, 2000).unref?.();
+				res.writeHead(200, { "content-type": "text/plain; charset=utf-8", connection: "close" }).end("Gå tilbake til Eksamenshjelp for å se resultatet av innloggingen. Du kan lukke denne fanen.", closeSockets);
 				try {
-					if (params.has("error")) throw fail(params.get("error") === "access_denied" ? "cancelled" : "identity");
+					if (params.has("error")) throw Object.assign(fail(params.get("error") === "access_denied" ? "cancelled" : "identity"), { step: "callback", oauthCode: params.get("error") });
 					const clientId = params.get("client_id") || selected?.clientId;
 					if (!clientId || clientId === "dynamic_agent_client" || clientId.length > 512 || /[\s\x00-\x1f]/.test(clientId) || (selected && clientId !== selected.clientId) || !params.get("code")) throw fail("identity");
 					let body;
-					try { body = await grant({ grant_type: "authorization_code", client_id: clientId, code: params.get("code"), code_verifier: verifier, redirect_uri: redirectUri }, AbortSignal.any([abort.signal, AbortSignal.timeout(15000)])); }
-					catch (err) {
+					const aborted = () => abort.signal.aborted;
+					try {
+						body = await retryOnce(() => grant({ grant_type: "authorization_code", client_id: clientId, code: params.get("code"), code_verifier: verifier, redirect_uri: redirectUri }, AbortSignal.any([abort.signal, AbortSignal.timeout(15000)])), "token exchange", aborted);
+					} catch (err) {
 						if (err.oauthCode === "invalid_grant" && !selected?.subject) retryRegistration = { clientId };
+						err.step ??= "token";
 						throw err;
 					}
-					if (typeof body.id_token !== "string") throw fail("identity");
-					const verified = await identity(body.id_token, clientId, nonce, selected?.subject);
-					const tokens = tokenSet(body);
+					if (typeof body.id_token !== "string") throw Object.assign(fail("identity"), { step: "token-response" });
+					const verified = await identity(body.id_token, clientId, nonce, selected?.subject, aborted);
+					let tokens;
+					try { tokens = tokenSet(body); } catch (err) { err.step ??= "token-response"; throw err; }
 					await serial(async () => {
 						if (closed || abort.signal.aborted || epoch !== attemptEpoch) throw fail("cancelled");
 						const existing = state.registrations.find((r) => r.clientId === clientId);
@@ -333,7 +377,10 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 						retryRegistration = undefined;
 					});
 					lastError = planScopes(tokens) ? null : publicError(fail("scope"));
-				} catch (err) { if (!abort.signal.aborted) lastError = publicError(err); }
+					log(planScopes(tokens) ? "login succeeded" : "login succeeded without the subscription scope");
+				} catch (err) {
+					if (!abort.signal.aborted) { lastError = publicError(err); log(`login failed: ${describeFailure(err)}`); }
+				}
 				finally { if (pending?.abort === abort) pending = null; finish(); notify(); }
 			});
 			timer = setTimeout(() => cancel("timeout"), timeoutMs);
@@ -374,6 +421,7 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 				let body;
 				try { body = await grant({ grant_type: "refresh_token", client_id: account.clientId, refresh_token: account.tokens.refreshToken }, signal); }
 				catch (err) {
+					log(`token refresh failed: ${describeFailure(err)}`);
 					if (err.oauthCode === "invalid_grant") {
 						const next = structuredClone(state);
 						delete next.registrations.find((r) => r.id === account.id).tokens;
@@ -389,6 +437,7 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 					if (body.id_token !== undefined) await identity(body.id_token, account.clientId, undefined, account.subject);
 					tokens = tokenSet(body, account.tokens);
 				} catch (err) {
+					log(`token refresh could not be verified: ${describeFailure(err)}`);
 					// The fixed token endpoint may have rotated already. Preserve only
 					// verified identity and a single likely-latest revocation handle.
 					stop();
@@ -434,10 +483,15 @@ function createChatGPT({ store, openExternal, fetch: request = globalThis.fetch,
 			const hadError = catalogError !== null; catalogError = null;
 			if (changed || hadError) notify();
 			return modelValue();
-		} catch {
+		} catch (err) {
 			if (sequence === catalogSequence) {
+				// Only a real change is pushed. A repeated failure must not notify:
+				// every push makes the window reload /api/models, which calls this again.
+				const next = publicError(fail("catalog"));
+				const changed = catalog.length > 0 || catalogError !== next;
 				if (catalog.length) { catalog = []; authorityRevision++; }
-				catalogError = publicError(fail("catalog")); notify();
+				catalogError = next;
+				if (changed) { log(`model catalog unavailable: ${describeFailure(err)}`); notify(); }
 			}
 			return modelValue();
 		}

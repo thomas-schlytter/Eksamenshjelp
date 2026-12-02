@@ -17,6 +17,7 @@
  * a value that would silently shift a knob.
  */
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { SETTINGS_FILE } from "../../config.ts";
@@ -49,12 +50,32 @@ export function readSettings(): UserSettings | null {
 	return record;
 }
 
+/** Write `text` to `file` atomically: a temp file in the same folder, flushed
+ *  to disk, then renamed over the target. A crash or a full disk mid-write
+ *  leaves the previous file whole instead of a truncated one (which reads as
+ *  «no settings» and would silently reset every choice). */
+export function writeFileAtomic(file: string, text: string): void {
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	const tmp = `${file}.${randomUUID()}.tmp`;
+	try {
+		const fd = fs.openSync(tmp, "wx", 0o666); // writeFileSync's default mode, as before
+		try {
+			fs.writeFileSync(fd, text, "utf-8");
+			fs.fsyncSync(fd);
+		} finally {
+			fs.closeSync(fd);
+		}
+		fs.renameSync(tmp, file);
+	} finally {
+		fs.rmSync(tmp, { force: true });
+	}
+}
+
 /** Persist the record (sanitized). Returns what was written. */
 export function writeSettings(raw: unknown): UserSettings {
 	const settings = sanitizeUserSettings(raw);
 	if (!settings) throw new Error("settings record must be a JSON object");
-	fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
-	fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, "\t"), "utf-8");
+	writeFileAtomic(SETTINGS_FILE, JSON.stringify(settings, null, "\t"));
 	return settings;
 }
 
