@@ -88,6 +88,8 @@ export {
 } from "./flashcards.ts";
 // The flame (fase 7b): GET /api/streak, the celebration mark, the watcher.
 export { readStreak, markStreakCelebrated, installStreakWatcher } from "./streak.ts";
+// Dagens sitat on Hjem (personaliseringsrunden): GET /api/daily-quote.
+export { readDailyQuote } from "./daily-quote.ts";
 // Bruk (2026-11-26): GET /api/usage-limits, the last known subscription limits.
 export { readUsageLimits } from "../agent/usage-limits.ts";
 export { NtnuUnreachableError, createNtnuClient, parseNtnuCoursePage } from "./ntnu.ts";
@@ -96,3 +98,5 @@ export {
 	DataImportError, importSeams, legacyDataCandidates, previewImport, runImport,
 	legacyImportCandidatesResponse, legacyImportPreviewResponse, legacyImportRunResponse,
 } from "./data-import.ts";
+// Tommel opp/ned under svarene (tommel-runden, 02.12.2026).
+export * from "./answer-feedback-http.ts";

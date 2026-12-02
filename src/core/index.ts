@@ -118,3 +118,7 @@ export * from "./role-names.ts";
 // model-recommendation.ts: the subscription plan → the setup dialog's
 // recommended models (empty slots only). Pure, browser-safe.
 export * from "./model-recommendation.ts";
+// Hjem (personaliseringsrunden): the greeting, the «Klar for dagen?» line
+// and dagens sitat. Pure, browser-safe.
+export * from "./greeting.ts";
+export * from "./quotes.ts";
