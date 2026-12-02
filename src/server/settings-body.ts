@@ -30,6 +30,16 @@ import type {
 import { BACKGROUND_MODEL_ROLES, CACHE_RETENTIONS, COMPACTION_THRESHOLD_FLOOR, CUSTOM_MODEL_PIN_FLOOR, EXTRACTION_CHUNK_TOKENS_FLOOR, MODEL_SLOTS } from "../core/settings.ts";
 import { RETIRED_TOOL_KEYS, TOGGLEABLE_TOOLS } from "../core/pending.ts";
 import { isDictationLanguage } from "../core/dictation.ts";
+import {
+	CUSTOM_PERSONA_MAX,
+	FINISH_YEARS,
+	NAME_MAX,
+	PERSONA_IDS,
+	STUDY_FIELDS,
+	STUDY_LEVELS,
+	isPersonaId,
+	type PersonalSettings,
+} from "../core/personal.ts";
 
 /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
 export type SettingsBodyResult<T> =
@@ -110,6 +120,46 @@ export function parseOnboardingSettingsBody(body: unknown): SettingsBodyResult<O
 	if (raw.done === undefined) return { ok: true, settings: {} };
 	if (typeof raw.done !== "boolean") return { ok: false, error: "done must be a boolean" };
 	return { ok: true, settings: { done: raw.done } };
+}
+
+/** personal («Om deg»): { name?, persona?, customPersona?, field?, level?,
+ *  finishYear? } — strict like every section parser: a wrong type, a value
+ *  off its list or text over its limit is a 400. Strings are trimmed; an
+ *  empty string is the field cleared (absent). */
+export function parsePersonalSettingsBody(body: unknown): SettingsBodyResult<PersonalSettings> {
+	const raw = asRecord(body);
+	if (!raw) return { ok: false, error: "Invalid JSON body" };
+	const settings: PersonalSettings = {};
+	if (raw.name !== undefined) {
+		if (typeof raw.name !== "string") return { ok: false, error: "name must be a string" };
+		const name = raw.name.replace(/\s+/g, " ").trim();
+		if (name.length > NAME_MAX) return { ok: false, error: `name must be at most ${NAME_MAX} characters` };
+		if (name) settings.name = name;
+	}
+	if (raw.persona !== undefined) {
+		if (!isPersonaId(raw.persona)) {
+			return { ok: false, error: `persona must be one of: ${PERSONA_IDS.join(", ")}` };
+		}
+		settings.persona = raw.persona;
+	}
+	if (raw.customPersona !== undefined) {
+		if (typeof raw.customPersona !== "string") return { ok: false, error: "customPersona must be a string" };
+		const custom = raw.customPersona.trim();
+		if (custom.length > CUSTOM_PERSONA_MAX) {
+			return { ok: false, error: `customPersona must be at most ${CUSTOM_PERSONA_MAX} characters` };
+		}
+		if (custom) settings.customPersona = custom;
+	}
+	const lists = { field: STUDY_FIELDS, level: STUDY_LEVELS, finishYear: FINISH_YEARS } as const;
+	for (const key of ["field", "level", "finishYear"] as const) {
+		const value = raw[key];
+		if (value === undefined || value === "") continue;
+		if (typeof value !== "string" || !(lists[key] as readonly string[]).includes(value)) {
+			return { ok: false, error: `${key} must be one of: ${lists[key].join(", ")}` };
+		}
+		settings[key] = value;
+	}
+	return { ok: true, settings };
 }
 
 /** agent.models: only the six known background roles; each override's
@@ -241,8 +291,10 @@ export function parseAppearanceSettingsBody(body: unknown): SettingsBodyResult<A
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: AppearanceSettings = {};
 	if (raw.mode !== undefined) {
-		if (raw.mode !== "dark" && raw.mode !== "light") {
-			return { ok: false, error: "mode must be \"dark\" or \"light\"" };
+		// "system" (follow the OS) is the factory default and an option in
+		// the Utseende menu — it must be writable too (02.12.2026 fix).
+		if (raw.mode !== "dark" && raw.mode !== "light" && raw.mode !== "system") {
+			return { ok: false, error: "mode must be \"light\", \"dark\" or \"system\"" };
 		}
 		settings.mode = raw.mode;
 	}
@@ -471,6 +523,7 @@ export const SETTINGS_SECTIONS = {
 	dictation: parseDictationSettingsBody,
 	claudeCode: parseClaudeCodeSettingsBody,
 	onboarding: parseOnboardingSettingsBody,
+	personal: parsePersonalSettingsBody,
 } as const;
 
 export type SettingsSectionName = keyof typeof SETTINGS_SECTIONS;

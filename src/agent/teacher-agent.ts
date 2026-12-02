@@ -5,7 +5,8 @@ import { providerEventObserver } from "./provider-events.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import { PATHS } from "../../config.ts";
 import { APP_IDENTITY, piEngineFor, type PiEngine } from "./models.ts";
-import { effectivePromptSegments } from "./prompt-segments.ts";
+import { effectivePromptSegments, personaVoicePath } from "./prompt-segments.ts";
+import { DEFAULT_PERSONA, personaOf, type PersonaId, type PersonalSettings } from "../core/personal.ts";
 import {
 	askUserQuestionTool,
 	createProberTools,
@@ -77,20 +78,89 @@ export type AgentKind = "prober" | "teacher" | "practice";
 export function composeInstructions(
 	kind: AgentKind,
 	switches?: Record<string, boolean>,
-	opts: { exam?: boolean } = {},
+	opts: ComposeOptions = {},
 ): string {
-	const segments = effectivePromptSegments(kind, switches ?? {}, opts);
-	return segments
-		.map((s) => (s.enabled ? s.overrideText! : s.sourceText))
-		.map((t) => t.trim())
+	const persona = promptPersona(opts.personal);
+	const custom = persona === "annet" ? opts.personal!.customPersona!.trim() : "";
+	const segments = effectivePromptSegments(kind, switches ?? {}, { exam: opts.exam, persona });
+	const composed = segments
+		.map((s) => {
+			const text = s.enabled ? s.overrideText! : s.sourceText;
+			// «Annet»: his own words close the frame segment, quoted line by
+			// line so his text can never pose as a heading or a rule.
+			return custom && s.path === personaVoicePath("annet")
+				? `${text.trim()}\n\n${quoteLines(custom)}`
+				: text;
+		})
+		.map((t) => t.trim());
+	return [...composed, learnerSegment(opts.personal), learnedRulesSegment(opts.learnedRules)]
 		.filter(Boolean)
 		.join("\n\n---\n\n");
 }
 
-// The switch-free source composition, cached per kind (module-load once).
-// With promptSwitches provided, baseAgentOptions composes FRESH per turn —
-// an override file written while its switch is ON must flip the next
-// turn's composition; the cache serves only the switches-less path.
+/** Per-learner composition input («Om deg» + 👍/👎, 02.12.2026). */
+export interface ComposeOptions {
+	/** Exam session (2026-11-12): compose the exam prompt overlay. */
+	exam?: boolean;
+	/** The `personal` settings section: persona voice + «The learner». */
+	personal?: PersonalSettings;
+	/** readLearnedRules(): the distilled feedback rules, rendered as their
+	 *  own trailing segment when non-empty. */
+	learnedRules?: readonly string[];
+}
+
+/** The persona the PROMPT speaks with. «Annet» with no words of his own
+ *  has nothing to frame, so it composes the default voice instead. */
+function promptPersona(personal: PersonalSettings | undefined): PersonaId {
+	const persona = personaOf(personal);
+	return persona === "annet" && !personal?.customPersona?.trim() ? DEFAULT_PERSONA : persona;
+}
+
+function quoteLines(text: string): string {
+	return text.split(/\r?\n/).map((line) => (line.trim() ? `> ${line.trim()}` : ">")).join("\n");
+}
+
+/** One line of learner-written text, safe inside a list item. */
+function oneLine(text: string): string {
+	return text.replace(/\s+/g, " ").trim();
+}
+
+/** «## The learner»: only what he told us; empty when nothing is known.
+ *  «Annet»/«Vet ikke» carry no information and are left out. */
+export function learnerSegment(personal: PersonalSettings | undefined): string {
+	const lines: string[] = [];
+	const name = personal?.name ? oneLine(personal.name) : "";
+	if (name) {
+		lines.push(`- Name: ${name}. Use it now and then where it comes naturally (a greeting, real progress, a direct question), not in every message.`);
+	}
+	if (personal?.field && personal.field !== "Annet") lines.push(`- Studies: ${personal.field}`);
+	if (personal?.level && personal.level !== "Annet") lines.push(`- Level: ${personal.level}`);
+	if (personal?.finishYear && personal.finishYear !== "Vet ikke") {
+		lines.push(`- Expected to finish: ${personal.finishYear === "Senere" ? "after 2031" : personal.finishYear}`);
+	}
+	return lines.length ? `## The learner\n\n${lines.join("\n")}` : "";
+}
+
+/** The learned feedback rules; empty when there are none. */
+export function learnedRulesSegment(rules: readonly string[] | undefined): string {
+	const items = (rules ?? []).map(oneLine).filter(Boolean);
+	if (items.length === 0) return "";
+	return [
+		"## What the learner told you about your answers",
+		"",
+		"He rated earlier answers, and his feedback is distilled into the preferences below, in his own words (\"jeg\" is the learner, \"du\" is you). They describe how he wants answers from you and apply in every session, unless they conflict with subject accuracy: correctness always wins.",
+		"",
+		...items.map((rule) => `- ${rule}`),
+	].join("\n");
+}
+
+// The switch-free source composition, cached per kind (module-load once),
+// with the default persona and nothing about the learner. With
+// promptSwitches, exam, personal or learned rules provided,
+// baseAgentOptions composes FRESH per turn — an override file written
+// while its switch is ON must flip the next turn's composition, and the
+// learner's settings can change between turns; the cache serves only the
+// bare path (tests, bare agents).
 const composedInstructions: Record<AgentKind, string> = {
 	prober: composeInstructions("prober"),
 	teacher: composeInstructions("teacher"),
@@ -129,6 +199,12 @@ export interface AgentBuildOptions {
 	promptSwitches?: Record<string, boolean>;
 	/** Exam session (2026-11-12): compose the exam prompt overlay. */
 	exam?: boolean;
+	/** «Om deg» (02.12.2026): the effective `personal` section — the persona
+	 *  voice and the «The learner» segment. Every conversation role
+	 *  (prober, teacher, practice, exam) composes it. */
+	personal?: PersonalSettings;
+	/** The learned 👍/👎 rules (readLearnedRules()), their own segment. */
+	learnedRules?: readonly string[];
 	/** Native conversation identity: the existing persisted chat id, reused
 	 * across reconstructed prober, teacher, and practice Agents.
 	 * Debug: when set AND LH_PROVIDER_EVENTS=1, raw provider stream events
@@ -189,11 +265,14 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	// ("practice" is not a ModelRole) honest about that.
 	const engine = opts.engine ?? piEngineFor(kind as "prober" | "teacher");
 	const stopper = makeQuestionStopper(kind);
-	const systemPrompt = opts.exam
-		? composeInstructions(kind, opts.promptSwitches, { exam: true })
-		: opts.promptSwitches
-			? composeInstructions(kind, opts.promptSwitches)
-			: composedInstructions[kind]!;
+	const fresh = opts.exam || opts.promptSwitches || opts.personal || (opts.learnedRules?.length ?? 0) > 0;
+	const systemPrompt = fresh
+		? composeInstructions(kind, opts.promptSwitches, {
+			...(opts.exam ? { exam: true } : {}),
+			personal: opts.personal,
+			learnedRules: opts.learnedRules,
+		})
+		: composedInstructions[kind]!;
 	// Debug recorder (owner, 2026-10-04): raw provider events when
 	// LH_PROVIDER_EVENTS=1 and the caller handed a chatId; undefined is
 	// the normal no-observer path (tests, env-off).

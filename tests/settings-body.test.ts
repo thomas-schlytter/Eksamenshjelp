@@ -144,6 +144,12 @@ describe("parseAppearanceSettingsBody", () => {
 		assert.ok(parseAppearanceSettingsBody({ background: null, fontFamily: null }));
 	});
 
+	it("accepts every mode the Utseende menu offers — «System» included (it used to 400)", () => {
+		for (const mode of ["system", "light", "dark"] as const) {
+			assert.deepEqual(parseAppearanceSettingsBody({ mode }), { ok: true, settings: { mode } });
+		}
+	});
+
 	it("rejects non-object bodies and non-object mdRendering", () => {
 		assert.equal(parseAppearanceSettingsBody([1]).ok, false);
 		assert.equal(parseAppearanceSettingsBody({ mdRendering: "big" }).ok, false);
@@ -234,14 +240,14 @@ describe("parseCompactionSettingsBody (owner round 14)", () => {
 });
 
 describe("SETTINGS_SECTIONS (the route's section map)", () => {
-	it("maps exactly the eight record sections", () => {
+	it("maps exactly the record sections", () => {
 		// compaction joined (owner round 14): its own section PUT — the
 		// threshold is engine behavior, not an agent-section key. The custom
 		// endpoint is NOT a section: it is one more provider in the Keys list,
-		// connected through POST /api/custom-provider.
+		// connected through POST /api/custom-provider. «Om deg» is `personal`.
 		assert.deepEqual(
 			Object.keys(SETTINGS_SECTIONS),
-			["general", "chat", "agent", "appearance", "graph", "compaction", "models", "dictation", "claudeCode", "onboarding"],
+			["general", "chat", "agent", "appearance", "graph", "compaction", "models", "dictation", "claudeCode", "onboarding", "personal"],
 		);
 	});
 });
@@ -252,6 +258,48 @@ describe("parseOnboardingSettingsBody (innføringen)", () => {
 		assert.deepEqual(SETTINGS_SECTIONS.onboarding({}), { ok: true, settings: {} });
 		assert.equal(SETTINGS_SECTIONS.onboarding({ done: "yes" }).ok, false);
 		assert.equal(SETTINGS_SECTIONS.onboarding(null).ok, false);
+	});
+});
+
+describe("parsePersonalSettingsBody («Om deg»)", () => {
+	const parse = SETTINGS_SECTIONS.personal;
+
+	it("parses every field; trims; an empty string clears the field", () => {
+		assert.deepEqual(parse({
+			name: "  Ingrid \n Marie ",
+			persona: "annet",
+			customPersona: "  Snakk som en trener.\nKort.  ",
+			field: "Juss",
+			level: "Master",
+			finishYear: "2027",
+		}), {
+			ok: true,
+			settings: { name: "Ingrid Marie", persona: "annet", customPersona: "Snakk som en trener.\nKort.", field: "Juss", level: "Master", finishYear: "2027" },
+		});
+		assert.deepEqual(parse({ name: "  ", customPersona: "", field: "" }), { ok: true, settings: {} });
+		assert.deepEqual(parse({}), { ok: true, settings: {} });
+	});
+
+	it("rejects wrong types, values off the lists and text over its limit — never clamps", () => {
+		const cases: unknown[] = [
+			null,
+			[1],
+			{ name: 42 },
+			{ name: "x".repeat(41) },
+			{ persona: "sint" },
+			{ persona: 1 },
+			{ customPersona: "x".repeat(501) },
+			{ customPersona: false },
+			{ field: "Astrologi" },
+			{ level: "Barnehage" },
+			{ finishYear: "2025" },
+			{ finishYear: 2027 },
+		];
+		for (const body of cases) assert.equal(parse(body).ok, false, JSON.stringify(body));
+		// the limits themselves pass
+		assert.ok(parse({ name: "x".repeat(40), customPersona: "y".repeat(500) }).ok);
+		const persona = parse({ persona: "sint" });
+		assert.ok(!persona.ok && /snill, streng, rolig, morsom, annet/.test(persona.error));
 	});
 });
 

@@ -36,6 +36,18 @@ import type { ChatSettings } from "./contracts/chat.ts";
 import type { SearchEngineId } from "./search.ts";
 import { isDictationLanguage, type DictationLanguage } from "./dictation.ts";
 import { RETIRED_TOOL_KEYS } from "./pending.ts";
+import {
+	CUSTOM_PERSONA_MAX,
+	FINISH_YEARS,
+	NAME_MAX,
+	STUDY_FIELDS,
+	STUDY_LEVELS,
+	isPersonaId,
+	type PersonalSettings,
+} from "./personal.ts";
+// The `personal` section's vocabulary rides the settings module into the
+// core barrel (browser components import ONLY `@/src/core`).
+export * from "./personal.ts";
 
 /** The schema version this code understands. Bump ONLY for breaking shape
  *  changes (a field renamed/meaning changed); pure additions never bump. */
@@ -496,6 +508,10 @@ export interface UserSettings {
 	 *  the client also skips it for anyone who already has courses and a
 	 *  connection). */
 	onboarding?: OnboardingSettings;
+	/** «Om deg» (personalisering-runden, 02.12.2026): name, personality
+	 *  and studies (src/core/personal.ts). Absent = nothing known, persona
+	 *  resolves to the default («snill»). */
+	personal?: PersonalSettings;
 	agent?: AgentSettings;
 	/** The strong/cheap/vision model slots (model slots wave, 2026-09-20). */
 	models?: ModelsSettings;
@@ -783,6 +799,34 @@ function sanitizeAppearance(raw: Record<string, unknown>): AppearanceSettings {
 	return out;
 }
 
+/** One of a fixed label list, or undefined (dropped). */
+function oneOf(value: unknown, list: readonly string[]): string | undefined {
+	return typeof value === "string" && list.includes(value) ? value : undefined;
+}
+
+/** «Om deg»: trim + cut the free text, drop anything off the lists. The
+ *  name is one line (inner whitespace collapses); the custom persona keeps
+ *  its line breaks. Empty strings drop (absent = unset). */
+function sanitizePersonal(raw: Record<string, unknown>): PersonalSettings {
+	const out: PersonalSettings = {};
+	if (typeof raw.name === "string") {
+		const name = raw.name.replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
+		if (name) out.name = name;
+	}
+	if (isPersonaId(raw.persona)) out.persona = raw.persona;
+	if (typeof raw.customPersona === "string") {
+		const custom = raw.customPersona.trim().slice(0, CUSTOM_PERSONA_MAX).trim();
+		if (custom) out.customPersona = custom;
+	}
+	const field = oneOf(raw.field, STUDY_FIELDS);
+	if (field) out.field = field;
+	const level = oneOf(raw.level, STUDY_LEVELS);
+	if (level) out.level = level;
+	const finishYear = oneOf(raw.finishYear, FINISH_YEARS);
+	if (finishYear) out.finishYear = finishYear;
+	return out;
+}
+
 function sanitizeGraph(raw: Record<string, unknown>): GraphSettings {
 	// Wave 7 collapse (owner ruling 2026-09-23): the section is the master
 	// switch ONLY. The dead rungs' keys (embedding/clustering/labeling/
@@ -857,6 +901,11 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 		out.onboarding = raw !== null && typeof raw === "object" && !Array.isArray(raw)
 			&& typeof (raw as Record<string, unknown>).done === "boolean"
 			? { done: (raw as { done: boolean }).done } : {};
+	}
+	if (r.personal !== undefined) {
+		const raw = r.personal;
+		out.personal = raw !== null && typeof raw === "object" && !Array.isArray(raw)
+			? sanitizePersonal(raw as Record<string, unknown>) : {};
 	}
 	if (r.agent !== null && typeof r.agent === "object" && !Array.isArray(r.agent)) {
 		out.agent = sanitizeAgent(r.agent as Record<string, unknown>);

@@ -268,3 +268,15 @@ describe("the graph channel gates (the wave's seam honoring)", () => {
 		assert.deepEqual(off.agent.graphTools, { enabled: false });
 	});
 });
+
+describe("resolveSettings: personal («Om deg», 02.12.2026)", () => {
+	it("absent persona resolves to «snill» — for a first boot and for existing records alike", () => {
+		assert.deepEqual(resolveSettings(null).personal, { persona: "snill" });
+		assert.deepEqual(resolveSettings({ version: 1, personal: { name: "Ingrid" } }).personal, { name: "Ingrid", persona: "snill" });
+	});
+
+	it("a stored persona and the optional fields pass through as stored", () => {
+		const eff = resolveSettings({ version: 1, personal: { persona: "annet", customPersona: "Kort.", field: "Juss" } });
+		assert.deepEqual(eff.personal, { persona: "annet", customPersona: "Kort.", field: "Juss" });
+	});
+});

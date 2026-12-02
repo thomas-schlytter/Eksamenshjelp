@@ -45,6 +45,7 @@ import {
 	type RoleModelOverride,
 	type UserSettings,
 } from "./settings.ts";
+import { personaOf, type PersonaId, type PersonalSettings } from "./personal.ts";
 
 /** A configured model slot: the tier's concrete model, with its optional
  *  thinking level. UNSET level is legal — the engine build resolves it
@@ -70,6 +71,11 @@ export interface EffectiveModelSpec {
 /** The concrete appearance view — same shape as the factory's. */
 export type EffectiveAppearance = FactorySettings["appearance"];
 
+/** «Om deg», resolved: the persona is always concrete (absent = the
+ *  default «snill»); name, custom text and studies stay optional — absent
+ *  means unknown, and the prompt simply leaves them out. */
+export type EffectivePersonal = Omit<PersonalSettings, "persona"> & { persona: PersonaId };
+
 /** The concrete view: every knob resolved, no absent fields. */
 export interface EffectiveSettings {
 	general: Required<GeneralSettings>;
@@ -94,6 +100,7 @@ export interface EffectiveSettings {
 	 *  picker captions and the per-need refusal gates read. */
 	models: Record<ModelSlotName, EffectiveSlot | null>;
 	appearance: EffectiveAppearance;
+	personal: EffectivePersonal;
 	graph: Required<GraphSettings>;
 	/** Compaction (owner round 14): resolved concrete — absent record
 	 *  section resolves to the factory 150k. */
@@ -214,6 +221,7 @@ export function resolveSettings(record: UserSettings | null): EffectiveSettings 
 				italicColor: md.italicColor ?? factoryMd.italicColor,
 			},
 		},
+		personal: { ...(record?.personal ?? {}), persona: personaOf(record?.personal) },
 		graph: {
 			// Wave 7 collapse (owner ruling 2026-09-23): the master switch ONLY —
 			// the embedding/clustering/labeling rungs and the BYOK embeddingModel

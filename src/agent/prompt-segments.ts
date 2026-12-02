@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PATHS, PROMPTS_OVERRIDE_DIR } from "../../config.ts";
 import { FRAGMENT_RE, isValidSegmentPath, type PromptAgent, type PromptComposeOptions, type PromptSegmentInfo } from "../core/prompt-segments.ts";
+import type { PersonaId } from "../core/personal.ts";
 
 const PROMPTS_DIR = path.join(PATHS.root, "src", "agent", "prompts");
 
@@ -43,6 +44,25 @@ const PROMPTS_DIR = path.join(PATHS.root, "src", "agent", "prompts");
  *  question/confidence/file mechanics stay out (practice has no such
  *  tools). */
 const PRACTICE_SHARED_FRAGMENTS = ["05-language.md", "10-voice.md", "15-accuracy.md", "16-mental-model.md", "40-formatting.md", "45-learner-rules.md"];
+
+/** The personality voices («Om deg», 02.12.2026): shared/10-voice.md holds
+ *  the rules every personality keeps; ONE shared/11-voice-<persona>.md
+ *  follows it with the chosen tone. Each voice is an ordinary overridable
+ *  segment. Practice takes the voices too (they ride its allowlist; the
+ *  persona filter below keeps the chosen one). */
+export const PERSONA_VOICE_RE = /^11-voice-([a-z]+)\.md$/;
+
+/** The persona-voice segment path for one persona. */
+export function personaVoicePath(persona: PersonaId): string {
+	return `shared/11-voice-${persona}.md`;
+}
+
+/** Discovery options: the compose options plus the persona. `persona`
+ *  set = COMPOSITION (only that persona's voice); absent = the LISTING
+ *  (every voice, so the settings prompt list can edit each one). */
+export interface SegmentListOptions extends PromptComposeOptions {
+	persona?: PersonaId;
+}
 
 /** Absolute path for an override file (unchecked — validate first). */
 function overrideFileFor(segmentPath: string): string {
@@ -68,7 +88,7 @@ export function readPromptOverride(segmentPath: string): string | null {
  *  The exact order composeInstructions composes them in. */
 export function listSourceSegments(
 	agent: PromptAgent,
-	opts: PromptComposeOptions = {},
+	opts: SegmentListOptions = {},
 ): Array<{ path: string; shared: boolean; file: string }> {
 	// PRACTICE (owner, 2026-10-04): its own directory plus a CURATED
 	// shared appendix — the teaching base and the question/confidence/
@@ -102,7 +122,12 @@ export function listSourceSegments(
 		const allow = agent === "practice" ? PRACTICE_SHARED_FRAGMENTS : null;
 		const sharedFragments = fs
 			.readdirSync(sharedDir)
-			.filter((f) => FRAGMENT_RE.test(f) && (allow === null || allow.includes(f)))
+			.filter((f) => FRAGMENT_RE.test(f) && (allow === null || allow.includes(f) || PERSONA_VOICE_RE.test(f)))
+			.filter((f) => {
+				// Composition keeps only the chosen persona's voice.
+				const voice = PERSONA_VOICE_RE.exec(f);
+				return !voice || opts.persona === undefined || voice[1] === opts.persona;
+			})
 			.sort();
 		for (const f of sharedFragments) {
 			segments.push({ path: `shared/${f}`, shared: true, file: path.join(sharedDir, f) });
@@ -120,7 +145,7 @@ export function listSourceSegments(
 export function effectivePromptSegments(
 	agent: PromptAgent,
 	switches: Record<string, boolean>,
-	opts: PromptComposeOptions = {},
+	opts: SegmentListOptions = {},
 ): PromptSegmentInfo[] {
 	return listSourceSegments(agent, opts).map((segment) => {
 		let sourceText: string;
