@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { PathInput } from "@/components/path-input";
+import { MathPreview } from "@/components/learner-text";
 import { AnswerUploadButton, withAnswerPaths } from "@/components/answer-upload";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { ToolContentResponse } from "@/components/ai-elements/message";
@@ -925,6 +926,7 @@ function QuestionDockForm({
 										</span>
 									)}
 								</span>
+								<div className="flex min-w-0 flex-1 flex-col gap-1.5">
 								<PathInput
 									ref={otherInputRef}
 									singleLine
@@ -964,6 +966,8 @@ function QuestionDockForm({
 									className="lh-input w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
 									onClick={(e) => e.stopPropagation()}
 								/>
+								<MathPreview text={other} />
+								</div>
 							</div>
 						)}
 					</div>
@@ -1178,6 +1182,8 @@ function QuestionDockForm({
 							)}
 						/>
 					)}
+					{/* The rendered look of the draft, only while it holds math. */}
+					<MathPreview text={qd.mode === "text" ? text : thinking} className="mx-2.5 mb-1" />
 					<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 p-1">
 						<span
 							data-testid="dock-hint"
