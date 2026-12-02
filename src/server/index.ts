@@ -90,6 +90,8 @@ export {
 export { readStreak, markStreakCelebrated, installStreakWatcher } from "./streak.ts";
 // Dagens sitat on Hjem (personaliseringsrunden): GET /api/daily-quote.
 export { readDailyQuote } from "./daily-quote.ts";
+// The innføring's name suggestion (personaliseringsrunden): GET /api/personal/suggested-name.
+export { suggestedNameResponse } from "./os-name.ts";
 // Bruk (2026-11-26): GET /api/usage-limits, the last known subscription limits.
 export { readUsageLimits } from "../agent/usage-limits.ts";
 export { NtnuUnreachableError, createNtnuClient, parseNtnuCoursePage } from "./ntnu.ts";
