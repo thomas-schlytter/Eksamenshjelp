@@ -153,7 +153,7 @@ entitlements, or the final bill. Check billing with the CLI/provider independent
 | Symptom | What to check |
 | --- | --- |
 | Model absent or saved choice unavailable | Enable the opt-in and check discovery under the server's OS user/environment. Saved selections are not silently remapped. |
-| Not found / unchecked / update required | Repair or update the external executable, then use **Check again**. The probe has a five-second timeout and accepts a bounded version response; it does not install or authenticate anything. |
+| Not found / unchecked / update required | Repair or update the external executable, then use **Check again**. The probe has a 20-second timeout (first runs after an install or update can be slow while macOS scans the binary), a valid answer is cached per binary path and file stamp, and it accepts a bounded version response; it does not install or authenticate anything. **Test tilkoblingen** (`POST /api/claude-code/test`) sends one short message through the CLI and reports whether you are signed in. |
 | Meets minimum, but request fails | Verify native CLI authentication, routing, model access, and quota externally. Installation readiness does not test them. |
 | MCP identity/admission error | The installed CLI did not satisfy the bridge contract. No stdout-only tool fallback is available; investigate compatibility rather than bypassing admission. |
 | Answer resumes with a new process | Expected after idle expiry, restart, or reuse-validation failure; history is replayed, not resumed from a CLI session file. |

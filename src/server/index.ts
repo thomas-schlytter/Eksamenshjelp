@@ -49,7 +49,7 @@ export * from "./observability.ts";
 export * from "./model-catalog.ts";
 export { subscriptionControlsResponse, subscriptionBrowserResponse } from "./web-subscription-http.ts";
 export { sessionCost } from "./pricing.ts";
-export { claudeCodeInstallationResponse } from "./claude-code.ts";
+export { claudeCodeInstallationResponse, claudeCodeTestResponse } from "./claude-code.ts";
 // The setup dialog's recommended models: the Claude/ChatGPT plan (GET /api/subscription-tier).
 export { subscriptionTier } from "./subscription-tier.ts";
 // The custom endpoint module (registers into piModels() + probes for models).
