@@ -312,11 +312,23 @@ const UNREACHABLE = /(not connected|no (chrome )?extension|extension (is )?not|c
 /** What a failed Chrome tool result means for the job: the extension
  *  refused the site (fall back), the extension is gone (fall back), or an
  *  ordinary error the model can work around (null). */
+/** The calls that open or find the Canvas tab: when one of them fails, no
+ *  later step can work, whatever the error says (02.12.2026: «Fikk ikke
+ *  åpnet en Chrome-fane», with wording neither pattern knew). */
+const TAB_TOOLS = new Set(["mcp__claude-in-chrome__tabs_create_mcp", "mcp__claude-in-chrome__tabs_context_mcp"]);
+
 export function chromeFailureOf(toolName: string, result: ClaudeToolResult): "denied" | "unreachable" | null {
 	if (!CHROME_TOOL.test(toolName) || !result.isError) return null;
-	if (UNREACHABLE.test(result.text)) return "unreachable";
-	if (DENIED.test(result.text)) return "denied";
+	if (DENIED.test(result.text) && !UNREACHABLE.test(result.text)) return "denied";
+	if (UNREACHABLE.test(result.text) || TAB_TOOLS.has(toolName)) return "unreachable";
 	return null;
+}
+
+/** Why a Claude run that reported «FEIL: …» and saved nothing gives way to the next route. */
+export function failureMarkerReason(markers: readonly string[]): string | null {
+	if (markers.includes("ingen-chrome")) return "Claude i Chrome fikk ikke åpnet en fane.";
+	if (markers.includes("ikke-innlogget")) return "Du er ikke logget inn på Canvas i Chrome.";
+	return markers.length > 0 ? "Claude i Chrome fikk ikke hentet filene." : null;
 }
 
 /** A progress line for a tool call, or null when the call is too small to

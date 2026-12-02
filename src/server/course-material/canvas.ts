@@ -19,6 +19,7 @@ import * as path from "node:path";
 import {
 	CANVAS_ORIGIN,
 	extensionOf,
+	failureMarkerReason,
 	matchCanvasCourses,
 	planSave,
 	safeFileName,
@@ -83,9 +84,10 @@ async function viaClaude(job: MaterialJob, courses: PromptCourse[]): Promise<Cla
 		if (outcome.reason === "chrome-denied") return { kind: "fallback", why: "Chrome-utvidelsen fikk ikke lov til å åpne Canvas." };
 		return { kind: "fallback", why: "Claude i Chrome svarer ikke." };
 	}
-	if (markers.includes("ikke-innlogget")) {
-		return saved > 0 ? { kind: "done" } : { kind: "fallback", why: "Du er ikke logget inn på Canvas i Chrome." };
-	}
+	// The model said it could not do the job (no tab, not logged in, …):
+	// with nothing saved, that is a failure of this route, never «done».
+	const markerWhy = failureMarkerReason(markers);
+	if (markerWhy) return saved > 0 ? { kind: "done" } : { kind: "fallback", why: markerWhy };
 	if (outcome.kind === "finished" && !outcome.isError) return { kind: "done" };
 	// Something went wrong midway: what landed stays, and a second route
 	// would only fetch the same files under other names.

@@ -53,7 +53,7 @@ export function canvasClaudePrompt(courses: readonly PromptCourse[]): string {
 		...courses.map(courseBlock),
 		"",
 		"Steps:",
-		`1. Open ${CANVAS_ORIGIN} in a NEW Chrome tab (tabs_create_mcp, then navigate). Do not touch the student's other tabs.`,
+		`1. Open ${CANVAS_ORIGIN} in a NEW Chrome tab (tabs_create_mcp, then navigate). Do not touch the student's other tabs. If Chrome does not answer or no tab opens, print the line «FEIL: ingen-chrome» and stop.`,
 		"2. In that tab, use javascript_tool to call Canvas' REST API with fetch from the page (same origin, the student's own session). Canvas may prefix JSON with \"while(1);\": strip it before JSON.parse. Return only the fields you need, never whole responses.",
 		"   Start with: fetch('/api/v1/courses?per_page=100&include[]=term&state[]=available&state[]=completed').",
 		"   If it answers 401, or the tab shows a login page, the student is not logged in. Print «STATUS: Logg inn på Canvas i Chrome-fanen som åpnet seg.» and check again every 15 seconds (await new Promise(r => setTimeout(r, 15000)) inside javascript_tool, then fetch '/api/v1/users/self'), at most 12 times. Never type a user name or a password, never click a login button. Still not logged in: print the line «FEIL: ikke-innlogget» and stop.",
@@ -66,7 +66,7 @@ export function canvasClaudePrompt(courses: readonly PromptCourse[]): string {
 		"Never post, submit, change or delete anything in Canvas. Read only.",
 		"",
 		...STATUS_RULES,
-		"End with one line per course: «STATUS: <KODE>: ferdig».",
+		"End with one line per course: «STATUS: <KODE>: ferdig». A course you could not do gets «FEIL: <reason-code>» (e.g. «FEIL: ingen-chrome»), never only a STATUS line.",
 	].join("\n");
 }
 

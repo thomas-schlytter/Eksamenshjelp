@@ -209,6 +209,16 @@ describe("Claude Code's stream-json lines (core)", () => {
 		assert.equal(core.chromeFailureOf("mcp__claude-in-chrome__javascript_tool", r("TypeError: x is undefined")), null);
 		assert.equal(core.chromeFailureOf("mcp__claude-in-chrome__navigate", r("Permission denied", false)), null);
 		assert.equal(core.chromeFailureOf("Bash", r("Permission denied")), null);
+		// 02.12.2026: no tab, in wording neither pattern knew. Without a tab nothing else can work.
+		assert.equal(core.chromeFailureOf("mcp__claude-in-chrome__tabs_create_mcp", r("Failed to create tab")), "unreachable");
+		assert.equal(core.chromeFailureOf("mcp__claude-in-chrome__tabs_context_mcp", r("No tab group")), "unreachable");
+		assert.equal(core.chromeFailureOf("mcp__claude-in-chrome__tabs_create_mcp", r("Permission denied")), "denied");
+	});
+	it("turns the model's FEIL markers into the reason the route gives way", () => {
+		assert.equal(core.failureMarkerReason([]), null);
+		assert.equal(core.failureMarkerReason(["ingen-chrome"]), "Claude i Chrome fikk ikke åpnet en fane.");
+		assert.equal(core.failureMarkerReason(["ikke-innlogget"]), "Du er ikke logget inn på Canvas i Chrome.");
+		assert.equal(core.failureMarkerReason(["noe-annet"]), "Claude i Chrome fikk ikke hentet filene.");
 	});
 	it("says what a tool call does in a short line", () => {
 		assert.equal(core.toolProgressLine({ id: "1", name: "mcp__claude-in-chrome__navigate", input: { url: "https://ntnu.instructure.com/" } }), "Åpner Canvas …");
@@ -450,6 +460,33 @@ describe("Canvas through Claude in Chrome", () => {
 		const view = await finished(jobId);
 		assert.equal(view.state, "failed");
 		assert.equal(view.message, "Chrome-utvidelsen fikk ikke lov til å åpne Canvas. Canvas-henting uten Chrome virker bare i appen.");
+	});
+	it("a run that ends without error but reports «FEIL» and saved nothing is a failure, not «done»", async () => {
+		material.courseMaterialSeams.claude = () => true;
+		claudeRunSeams.launch = fakeClaude(`
+			const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+			out({ type: "system", subtype: "init", mcp_servers: [{ name: "claude-in-chrome", status: "connected" }] });
+			out({ type: "assistant", message: { content: [{ type: "text", text: "STATUS: TTK4100: ikke gjort, nettleseren svarte ikke\\nFEIL: ingen-chrome" }] } });
+			out({ type: "result", is_error: false, result: "" });
+		`);
+		const { jobId } = (await (await material.courseMaterialFetchPost(request("POST", { source: "canvas", courses: ["TTK4100"] }))).json()) as { jobId: string };
+		const view = await finished(jobId);
+		assert.equal(view.state, "failed");
+		assert.equal(view.message, "Claude i Chrome fikk ikke åpnet en fane. Canvas-henting uten Chrome virker bare i appen.");
+	});
+	it("a tab that will not open stops the run, whatever the error says", async () => {
+		material.courseMaterialSeams.claude = () => true;
+		claudeRunSeams.launch = fakeClaude(`
+			const out = (o) => process.stdout.write(JSON.stringify(o) + "\\n");
+			out({ type: "system", subtype: "init", mcp_servers: [{ name: "claude-in-chrome", status: "connected" }] });
+			out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "mcp__claude-in-chrome__tabs_create_mcp", input: {} }] } });
+			out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", is_error: true, content: "Failed to create tab" }] } });
+			setTimeout(() => {}, 10000);
+		`);
+		const { jobId } = (await (await material.courseMaterialFetchPost(request("POST", { source: "canvas", courses: ["TTK4100"] }))).json()) as { jobId: string };
+		const view = await finished(jobId);
+		assert.equal(view.state, "failed");
+		assert.equal(view.message, "Claude i Chrome svarer ikke. Canvas-henting uten Chrome virker bare i appen.");
 	});
 	it("on the web, a Claude run that fails before any file hands over to the app's own model", async () => {
 		launches.length = 0;
