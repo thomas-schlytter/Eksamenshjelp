@@ -44,7 +44,7 @@ function rating(messageKey: string, r: "up" | "down", more: { reasons?: string[]
 }
 
 const fakeEngine = {} as PiEngine;
-let calls: { prompt: string; forgotten: string[] }[] = [];
+let calls: { prompt: string; forgotten: string[]; current: string[]; ratings: number }[] = [];
 let answer: (prompt: string) => Promise<string[]> = async () => [];
 
 beforeEach(async () => {
@@ -54,8 +54,8 @@ beforeEach(async () => {
 	calls = [];
 	answer = async () => [];
 	distill.distillSeams.engine = () => fakeEngine;
-	distill.distillSeams.distill = async ({ prompt, forgotten }) => {
-		calls.push({ prompt, forgotten });
+	distill.distillSeams.distill = async ({ prompt, forgotten, current, ratings }) => {
+		calls.push({ prompt, forgotten, current, ratings });
 		return answer(prompt);
 	};
 	distill.distillSeams.debounceMs = 0;
@@ -232,6 +232,31 @@ describe("distillation", () => {
 		assert.match(calls[0]!.prompt, /never write these[\s\S]*- Bruk mange emoji\./);
 		assert.deepEqual(readLearnedRules(), ["Vær kort."]);
 		assert.equal(distill.rulesProblem(["bruk mange emoji"], ["Bruk mange emoji."]) !== null, true);
+	});
+
+	it("one rating adds at most one new rule, and a rule twice in the list goes back to the model", () => {
+		const run = { current: ["Vær kort."], ratings: 1 };
+		// The 02.12.2026 case: one «For langt» + comment split into two rules that say the same.
+		const split = distill.rulesProblem(
+			["Hold svarene korte: én regel og ett eksempel, ikke lange gjennomganger.", "Gi én kort regel eller ett eksempel først, og legg til mer bare hvis jeg ber om det."],
+			[],
+			{ current: [], ratings: 1 },
+		);
+		assert.match(split ?? "", /one rating gives at most one new rule/);
+		assert.equal(distill.rulesProblem(["Vær kort.", "Vis et regneeksempel før formelen."], [], run), null);
+		assert.equal(distill.rulesProblem(["Vær kort."], [], run), null);
+		assert.match(distill.rulesProblem(["Vær kort.", "vær kort"], [], run) ?? "", /twice/);
+		// Rewording a kept rule counts as new: two rewrites from one rating are refused.
+		assert.notEqual(distill.rulesProblem(["Vær alltid kort.", "Bruk eksempler."], [], run), null);
+	});
+
+	it("the model learns how many ratings it read and which rules it started from", async () => {
+		store.replaceRules(["Vær kort."], 0);
+		answer = async () => ["Vær kort."];
+		await post("m1", "down", { reasons: ["For langt"] });
+		await distill.distillIdle();
+		assert.deepEqual(calls[0]!.current, ["Vær kort."]);
+		assert.equal(calls[0]!.ratings, 1);
 	});
 
 	it("a failure leaves the rules and the cursor as they were", async () => {

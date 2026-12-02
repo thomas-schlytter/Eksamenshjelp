@@ -59,7 +59,9 @@ const SYSTEM_PROMPT = [
 	"- Each rule is one short imperative sentence in Norwegian bokmål, addressed to the tutor, about HOW to answer this student (length, level, order, examples, tone, format). Example: \"Forklar med et regneeksempel før formelen.\"",
 	"- A thumbs down says what to change; a thumbs up says what to keep. Both count.",
 	"- Only what the ratings show, as a pattern or a clear statement. Never a rule from one unexplained thumbs down.",
-	"- Keep a current rule unless new ratings contradict it; then rewrite or drop it. Merge rules that say the same thing.",
+	"- Keep a current rule unless new ratings contradict it; then rewrite or drop it.",
+	"- One rating gives at most one new rule. A reason and a comment that point the same way (\"For langt\" and \"bare regelen og ett eksempel\") are one rule, not two.",
+	"- No two rules may overlap. If two rules ask for the same thing in other words, keep one that covers both.",
 	"- Never about one topic's content (\"Kirchhoffs lov gjelder …\"): the rules steer how the tutor teaches, across all topics.",
 	"- Never write a rule the student deleted, or one that means the same.",
 	"",
@@ -91,12 +93,29 @@ export function distillPrompt(input: { rules: readonly string[]; forgotten: read
 }
 
 /** Schema-valid can still break the rules; the problem goes back to the
- *  model for a retry. null = accept. */
-export function rulesProblem(rules: readonly string[], forgotten: readonly string[]): string | null {
+ *  model for a retry. null = accept. With `run` (the rules it started from
+ *  and how many ratings it read), one rating adds at most one new rule: a
+ *  single comment split into two rules that say the same thing is the
+ *  duplicate the learner saw (02.12.2026). */
+export function rulesProblem(
+	rules: readonly string[],
+	forgotten: readonly string[],
+	run?: { current: readonly string[]; ratings: number },
+): string | null {
 	const deleted = new Set(forgotten.map(normalizeRule));
+	const seen = new Set<string>();
 	for (const r of rules) {
 		if (!r.trim()) return "a rule is empty: drop it";
 		if (deleted.has(normalizeRule(r))) return `«${r}» is a rule the student deleted: leave it out`;
+		if (seen.has(normalizeRule(r))) return `«${r}» is in the list twice: keep it once`;
+		seen.add(normalizeRule(r));
+	}
+	if (run) {
+		const before = new Set(run.current.map(normalizeRule));
+		const added = rules.filter((r) => !before.has(normalizeRule(r)));
+		if (added.length > run.ratings) {
+			return `${added.length} new rules from ${run.ratings} new rating${run.ratings === 1 ? "" : "s"}: one rating gives at most one new rule. Merge the new rules that ask for the same thing into one.`;
+		}
 	}
 	return null;
 }
@@ -117,7 +136,7 @@ export const distillSeams: {
 	/** The cheap background engine; undefined = no model, no key or no
 	 *  background consent. */
 	engine: () => PiEngine | undefined;
-	distill: (input: { prompt: string; engine: PiEngine; forgotten: string[] }) => Promise<string[]>;
+	distill: (input: { prompt: string; engine: PiEngine; forgotten: string[]; current: string[]; ratings: number }) => Promise<string[]>;
 	debounceMs: number;
 } = {
 	engine: resolveDistillEngine,
@@ -137,7 +156,7 @@ function resolveDistillEngine(): PiEngine | undefined {
 	}
 }
 
-async function submitRules(input: { prompt: string; engine: PiEngine; forgotten: string[] }): Promise<string[]> {
+async function submitRules(input: { prompt: string; engine: PiEngine; forgotten: string[]; current: string[]; ratings: number }): Promise<string[]> {
 	const submission = await runSubmitAgent<{ rules: string[] }>({
 		role: "extractor",
 		engine: input.engine,
@@ -145,7 +164,7 @@ async function submitRules(input: { prompt: string; engine: PiEngine; forgotten:
 		toolDescription: `Submit the complete updated rule set (0-${RULES_MAX} short rules in Norwegian bokmål).`,
 		parameters: rulesSchema,
 		fill: (raw: { rules?: string[] }) => ({ rules: (raw.rules ?? []).map((r) => r.replace(/\s+/g, " ").trim()).filter(Boolean) }),
-		validate: (value) => rulesProblem(value.rules, input.forgotten),
+		validate: (value) => rulesProblem(value.rules, input.forgotten, { current: input.current, ratings: input.ratings }),
 		systemPrompt: SYSTEM_PROMPT,
 		prompt: input.prompt,
 		signal: AbortSignal.timeout(DISTILL_TIMEOUT_MS),
@@ -174,7 +193,8 @@ export async function distillNow(): Promise<void> {
 		const record = readRulesRecord();
 		const batch = entries.slice(-DISTILL_MAX_ENTRIES);
 		const prompt = distillPrompt({ rules: record.rules.map((r) => r.text), forgotten: record.forgotten, entries: batch });
-		const rules = await distillSeams.distill({ prompt, engine, forgotten: record.forgotten });
+		const current = record.rules.map((r) => r.text);
+		const rules = await distillSeams.distill({ prompt, engine, forgotten: record.forgotten, current, ratings: batch.length });
 		if (epoch !== startEpoch) return;
 		// replaceRules re-reads the record: a rule deleted during the call
 		// is in `forgotten` by now and is filtered out there.
