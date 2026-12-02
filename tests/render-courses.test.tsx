@@ -19,7 +19,7 @@ import { CountdownCard, CourseNotFound, CourseSection, MockExamsCard, ProgressRi
 import { workNowTopics } from "../components/courses/course-summary.ts";
 import { SourceAdder, SourceList, SourcesPanel } from "../components/courses/course-sources.tsx";
 import { CourseWizard, type WizardActions } from "../components/courses/course-wizard.tsx";
-import { CourseCard, CoursesOverview } from "../components/courses/courses-home.tsx";
+import { CourseCard, CoursesOverview, DailyQuoteView, HomeGreetingView } from "../components/courses/courses-home.tsx";
 import { ExamPlanView, planNeedsMapping, type ExamPlanActions } from "../components/courses/exam-plan.tsx";
 import { StatusButtons, StatusDot, TopicStatusBar } from "../components/courses/status-ui.tsx";
 import { TopicBoard, TopicRow, WeightMark, type TopicBoardActions } from "../components/courses/topic-board.tsx";
@@ -130,10 +130,40 @@ describe("status is never colour alone", () => {
 	});
 });
 
+describe("home: the greeting and dagens sitat (personaliseringsrunden)", () => {
+	it("the greeting by the client's hour, with the name, and the «Klar for dagen?» line", () => {
+		const document = dom(<HomeGreetingView hour={14} name="Thomas" courses={[summary({ daysLeft: 12, counts: { green: 1, yellow: 1, red: 1, unknown: 1 } })]} />);
+		const h1 = document.querySelector('[data-testid="home-greeting"] h1')!;
+		assert.equal(h1.textContent, "God ettermiddag, Thomas");
+		assert.ok(!h1.getAttribute("class")!.includes("opacity-0"));
+		assert.equal(document.querySelector('[data-testid="home-greeting"] p')!.textContent, "Klar for dagen? 12 dager til TTK4100, og 3 temaer igjen å gjøre grønne.");
+	});
+
+	it("before the hour is known (server render), the line is held invisibly: no wrong greeting, no jump", () => {
+		const h1 = dom(<HomeGreetingView hour={null} name="Thomas" courses={[]} />).querySelector("h1")!;
+		assert.equal(h1.textContent, "Hei, Thomas");
+		assert.ok(h1.getAttribute("class")!.includes("opacity-0"));
+		assert.equal(dom(<HomeGreetingView hour={8} courses={[]} />).querySelector("h1")!.textContent, "God morgen");
+	});
+
+	it("the quote card: «» around the text and the caption under it; a quiet placeholder while it loads", () => {
+		const ai = dom(<DailyQuoteView quote={{ text: "Litt hver dag.", source: "ai" }} />);
+		assert.equal(ai.querySelector("blockquote")!.textContent, "«Litt hver dag.»");
+		assert.equal(ai.querySelector("figcaption")!.textContent, "Laget til deg i dag");
+		const listed = dom(<DailyQuoteView quote={{ text: "Dråpen huler steinen.", source: "liste", author: "Ovid" }} />);
+		assert.equal(listed.querySelector("figcaption")!.textContent, "Ovid");
+		const loading = dom(<DailyQuoteView quote={null} />);
+		assert.equal(loading.querySelector("blockquote"), null);
+		assert.equal(loading.querySelector('[data-testid="daily-quote"]')!.getAttribute("aria-busy"), "true");
+		assert.ok(loading.querySelector(".animate-pulse"));
+		assert.ok(!loading.body.textContent!.includes("feil"), "never an error");
+	});
+});
+
 describe("home: Mine fag", () => {
 	it("first run: the welcome question, the big search, and the add-course anchor", () => {
 		const document = dom(<CoursesOverview courses={[]} adding={false} onToggleAdd={() => {}} addPanel={<div data-testid="panel" />} />);
-		assert.equal(document.querySelector("h1")!.textContent, "Hvilket fag skal du ha eksamen i?");
+		assert.equal(document.querySelector("h2")!.textContent, "Hvilket fag skal du ha eksamen i?");
 		assert.ok(document.querySelector('[data-tour="add-course"] [data-testid="panel"]'), "the search sits inside the anchor");
 		assert.equal(document.querySelectorAll("ol li").length, 3, "three steps explain what happens next");
 		assert.equal(document.querySelector('[data-testid="course-card"]'), null);
@@ -142,7 +172,7 @@ describe("home: Mine fag", () => {
 	it("loading shows placeholders, never a flash of the welcome", () => {
 		const document = dom(<CoursesOverview courses={null} adding={false} onToggleAdd={() => {}} addPanel={null} />);
 		assert.equal(document.querySelector('[data-testid="courses-empty"]'), null);
-		assert.equal(document.querySelector("h1")!.textContent, "Mine fag");
+		assert.equal(document.querySelector("h2")!.textContent, "Mine fag");
 		assert.equal(document.querySelectorAll('[aria-hidden="true"].animate-pulse').length, 3);
 	});
 

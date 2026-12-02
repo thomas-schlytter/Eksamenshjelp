@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CornerDownLeftIcon } from "lucide-react";
 import { ComposerActions } from "@/components/composer-actions";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
@@ -36,9 +36,13 @@ export function StartBox({
 	ownsFieldCycle = true,
 	textRef,
 	submitLabel = "Start økt",
+	label,
 }: {
 	launcher: SessionLauncher;
 	placeholder: string;
+	/** A visible label over the box (Hjem's invitation); it also names the
+	 *  field for screen readers. */
+	label?: string;
 	/** The create body for this draft. Default: a free session titled by the text. */
 	buildSession?: (text: string) => SessionCreation;
 	/** Instead of creating a session: hand the draft elsewhere (the fag
@@ -57,6 +61,7 @@ export function StartBox({
 	submitLabel?: string;
 }) {
 	const [text, setText] = useState("");
+	const labelId = useId();
 	/* The draft MIRROR: a dictation flush lands via setState, invisible to a
 	 * closure that waited through `await finish()`. Kept current at every
 	 * write, and read by the send. */
@@ -104,6 +109,7 @@ export function StartBox({
 	const needsSetup = launcher.zeroKeys || !launcher.configured;
 	return (
 		<div data-tour={tourId}>
+			{label && <p id={labelId} className="mb-2.5 font-title text-[15px] text-pretty">{label}</p>}
 			<ComposerActions picker={picker} setup={needsSetup ? <SetupCta launcher={launcher} /> : undefined} />
 			{launcher.failed && <p role="alert" className="mb-2 font-ui text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
 			<form
@@ -119,6 +125,7 @@ export function StartBox({
 					onValueChange={apply}
 					defaultDropTarget
 					aria-label={placeholder}
+					aria-labelledby={label ? labelId : undefined}
 					onKeyDown={(e) => {
 						// Esc ends dictation; claimed so the window chain does
 						// not also abort a turn.

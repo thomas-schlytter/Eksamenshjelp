@@ -163,7 +163,7 @@ describe("DraftShell — the sessionless surface", () => {
 	});
 });
 describe("the practice draft (?mode=practice, 2026-10-04)", () => {
-	it("the shell swaps copy: practice title, empty state, placeholder", () => {
+	it("the shell swaps copy: the shared invitation title, practice empty state, placeholder", () => {
 		const html = renderToStaticMarkup(
 			<DraftShell
 				busy={false}
@@ -173,7 +173,7 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 				mode="practice"
 			/>,
 		);
-		assert.match(html, /Ny øvingsøkt/);
+		assert.ok(html.includes("La oss starte en ny chat og komme et steg nærmere målet!"));
 		assert.ok(html.includes("Velg noder fra kunnskapskartet, beskriv hva du vil øve på, eller ta med din egen oppgave."));
 		assert.match(html, /Hva vil du øve på\?/);
 	});
@@ -264,10 +264,12 @@ describe("the practice draft (?mode=practice, 2026-10-04)", () => {
 		);
 		assert.match(linked, /data-testid="course-link-chip"/);
 		assert.match(linked, /href="\/fag\/TTK4100"/);
-		assert.ok(linked.includes("Ny underchat"), "fase 2: a fag-linked draft is an underchat");
-		assert.ok(linked.includes("En egen chat i TTK4100"));
+		assert.ok(linked.includes("La oss starte en ny chat og komme et steg nærmere målet!"));
+		assert.ok(linked.includes("En egen chat i TTK4100"), "fase 2: the description still names the underchat");
 		const free = renderToStaticMarkup(<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} />);
 		assert.ok(!free.includes('data-testid="course-link-chip"'));
+		assert.ok(free.includes("La oss starte en ny chat og komme et steg nærmere målet!"), "every variant shares the invitation");
+		assert.ok(free.includes("Læreren starter med å kartlegge hva du kan fra før."));
 	});
 
 	it("the teaching default is unchanged — no kind key on the wire", async () => {
