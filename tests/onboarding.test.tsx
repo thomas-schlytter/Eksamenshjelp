@@ -170,6 +170,11 @@ describe("the Claude test", () => {
 		assert.deepEqual(readClaudeTest(500, null), { kind: "fail", reason: "error", message: "Claude svarte ikke. Prøv igjen." });
 		assert.deepEqual(readClaudeTest(200, { ok: false, reason: "weird", message: "" }), { kind: "fail", reason: "error", message: "Claude svarte ikke. Prøv igjen." });
 		assert.deepEqual(readClaudeTest(404, null), { kind: "missing" });
+		assert.deepEqual(
+			readClaudeTest(403, { ok: false, reason: "error", message: "Claude Code er slått av i Eksamenshjelp." }),
+			{ kind: "fail", reason: "error", message: "Claude Code er slått av i Eksamenshjelp." },
+			"switched off: the 403 carries its own message",
+		);
 	});
 });
 
