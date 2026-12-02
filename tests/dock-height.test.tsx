@@ -256,4 +256,25 @@ describe("wheel routing — question, short-window content, then transcript", ()
 		assert.equal(wheel(-20), true, "hidden and visible boxes are not scroll containers");
 		assert.equal(wheel(0), false);
 	});
+
+	it("a forwarded wheel UP releases the follow lock before the transcript moves (02.12.2026)", () => {
+		const root = document.createElement("div");
+		root.innerHTML = "<span>bar</span>";
+		const transcript = document.createElement("div");
+		transcript.dataset.scrollHeight = "2000"; transcript.dataset.clientHeight = "500"; transcript.scrollTop = 1500;
+		const calls: number[] = [];
+		const wheel = (deltaY: number) => forwardDockWheel(
+			{ target: root.firstElementChild, deltaY, deltaMode: 0, preventDefault() {} } as unknown as WheelEvent,
+			root, transcript, () => calls.push(transcript.scrollTop),
+		);
+		wheel(40);
+		assert.deepEqual(calls, [], "down is not leaving");
+		assert.equal(transcript.scrollTop, 1540);
+		wheel(-40);
+		assert.deepEqual(calls, [1540], "called once, with the transcript not yet moved");
+		assert.equal(transcript.scrollTop, 1500);
+		transcript.dataset.scrollHeight = "500";
+		wheel(-40);
+		assert.deepEqual(calls, [1540], "nothing to scroll: nothing to leave");
+	});
 });

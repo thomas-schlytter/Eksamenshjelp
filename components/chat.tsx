@@ -12,9 +12,12 @@ import {
 	ConversationContent,
 	ConversationEmptyState,
 	ConversationScrollButton,
+	isFollowing,
+	useFollowBottom,
 } from "@/components/ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
-import { PathText } from "@/components/file-path-chip";
+import { LearnerText } from "@/components/learner-text";
+import { MessageFeedback } from "@/components/message-feedback";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { BrailleSpinner } from "@/components/braille-spinner";
@@ -207,6 +210,23 @@ function SystemLine({ children, testId }: { children: React.ReactNode; testId?: 
 			{children}
 		</div>
 	);
+}
+
+/** The learner-visible prose of an assistant reply (the text parts, in
+ *  order): what a thumbs up/down rates. Reasoning and tool cards are not
+ *  "the answer". Pure for tests. */
+export function assistantVisibleText(m: LhViewMessage): string {
+	return m.parts
+		.flatMap((p) => (p.type === "text" && typeof p.text === "string" && p.text.trim() !== "" ? [p.text] : []))
+		.join("\n\n");
+}
+
+/** A record id the server stamped (stable across reopenings), as opposed to
+ *  the session client's interim `c_` id for a message still in its live
+ *  turn (replaced by the server canon at the settle sync). Feedback waits
+ *  for the stable one. Pure for tests. */
+export function isPersistedMessageId(id: string): boolean {
+	return id !== "" && !id.startsWith("c_");
 }
 
 function isSubagentSteer(m: LhViewMessage): boolean {
@@ -1776,8 +1796,9 @@ export function Chat({
 										    FULL-opacity text (learner words are content, not whisper).
 										    Distinguished from user thinking at a glance: thinking is
 										    collapsed + 50% italic; this is upright and present.
-										    User text renders plain — the model's LaTeX pipeline is not
-										    applied to learner-authored text ($ stays $, no surprises).
+										    User text renders through LearnerText (02.12.2026): the same
+										    markdown + KaTeX as the teacher's prose, so $x^2$ reads as math;
+										    raw HTML stays text and quoted file paths stay chips.
 										    Rendered WITHOUT the Message wrapper — that is the bubble. */
 											<div
 										data-testid="user-message"
@@ -1794,9 +1815,10 @@ export function Chat({
 												    sits INSIDE the rail, same mono-xs register and same 1ch
 												    rail as the thinking rows — one quote geometry. */}
 												<div className="font-medium uppercase tracking-wide text-muted-foreground">Du</div>
-												<div className="lh-prose whitespace-pre-wrap text-foreground">
-													<PathText text={m.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")} />
-												</div>
+												<LearnerText
+													text={m.parts.filter((p) => p.type === "text").map((p) => p.text).join("\n")}
+													className="text-foreground"
+												/>
 											</div>
 									) : (
 									<Message from="assistant" className="max-w-full">
@@ -1904,6 +1926,17 @@ export function Chat({
 												}
 											})}
 										</MessageContent>
+										{/* Tommel opp/ned under the whole reply (02.12.2026): one per
+										    assistant GROUP (the contiguous reply incl. its tool calls),
+										    keyed by the group's first native message id. */}
+										{assistantVisibleText(m) !== "" && (
+											<MessageFeedback
+												sessionId={chatId}
+												messageKey={m.id}
+												text={assistantVisibleText(m)}
+												streaming={(busy && mi === messages.length - 1) || !isPersistedMessageId(m.id)}
+											/>
+										)}
 									</Message>
 									)}
 								</Fragment>
@@ -2205,8 +2238,36 @@ export function escAbortTarget(s: {
 	return null;
 }
 
-export function revealArrival(wasQuestion: boolean): { expanded: boolean; revealed: boolean } {
-	return wasQuestion ? { expanded: true, revealed: true } : { expanded: false, revealed: false };
+/**
+ * A TEACH question's arrival state. Fresh after the composer: collapsed
+ * behind the reveal button. Queued behind another question: the reading
+ * already happened (revealed), and it opens only if the learner is
+ * following at the bottom (02.12.2026: scrolled up in history, it lands
+ * as the folded bar and opens when he scrolls back down). Pure for tests.
+ */
+export function revealArrival(wasQuestion: boolean, following: boolean): { expanded: boolean; revealed: boolean } {
+	return wasQuestion ? { expanded: following, revealed: true } : { expanded: false, revealed: false };
+}
+
+/**
+ * A PRACTICE problem's arrival state (02.12.2026): the same rule as a probe
+ * question. Following at the bottom → open; scrolled up in history → the
+ * folded bar, and the view stays where the learner is. Pure for tests.
+ */
+export function practiceArrivalExpanded(following: boolean): boolean {
+	return following;
+}
+
+/**
+ * The dock reserve's give-back policy: growth always lands; a shrink is
+ * held while a question/problem owns the dock (shrinking flow space could
+ * pin a nearby learner back to the bottom) and, since 02.12.2026, while the
+ * learner has scrolled away from the bottom (the shrink after an answer
+ * clamped his view and let the library re-lock). Given back when he
+ * follows again. Pure for tests.
+ */
+export function holdsReserve(next: number, current: number, docked: boolean, left: boolean): boolean {
+	return next <= current + 0.5 && (docked || left);
 }
 
 /**
@@ -2217,8 +2278,8 @@ export function revealArrival(wasQuestion: boolean): { expanded: boolean; reveal
  * after-paint effect painted one stale-open frame first (the box "opened
  * and immediately closed" when scrolled up). Pure for tests.
  */
-export function probeArrivalExpanded(isAtBottom: boolean): boolean {
-	return isAtBottom;
+export function probeArrivalExpanded(following: boolean): boolean {
+	return following;
 }
 
 /**
@@ -2336,12 +2397,19 @@ function DockOverlay({
 	 *  home and /chat/new carry, above the composer while slots are unset. */
 	setupCta?: React.ReactNode;
 }) {
-	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
-	// Render-fresh bottom state (flicker round): the arrival block below reads
+	const { isAtBottom, scrollRef } = useStickToBottomContext();
+	// Following = at the bottom AND not scrolled away by the learner himself
+	// (02.12.2026, useFollowBottom): scrolled up to read old answers, nothing
+	// that arrives may drag him down. `follow` is every explicit "take me
+	// down" here (bar click, Enter on the waiting check, the at-bottom
+	// re-open); `leave` is the wheel forwarded over the dock.
+	const { leftRef, left, leave, follow } = useFollowBottom();
+	const following = isFollowing(isAtBottom, left);
+	// Render-fresh follow state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
-	const atBottomRef = useRef(isAtBottom);
-	atBottomRef.current = isAtBottom;
+	const followingRef = useRef(following);
+	followingRef.current = following;
 	// Teach-phase mount (session reload with a pending check): the dock starts
 	// as the collapsed invitation too — the check must not pop open on reload.
 	const [expanded, setExpanded] = useState(!requiresReveal);
@@ -2353,7 +2421,6 @@ function DockOverlay({
 	const revealPending = requiresReveal && !revealed;
 
 	const pendingId = pending?.key ?? null;
-	const initialPendingRef = useRef(pendingId);
 
 	// Teach-question ARRIVAL state, applied during render — BEFORE the
 	// first paint (owner, scroll-honesty round 2026-09-25). Until now the
@@ -2369,14 +2436,25 @@ function DockOverlay({
 		const wasQuestion = prevPendingIdRef.current !== null;
 		prevPendingIdRef.current = pendingId;
 		if (pendingId && requiresReveal) {
-			const arrival = revealArrival(wasQuestion);
+			const arrival = revealArrival(wasQuestion, following);
 			setExpanded(arrival.expanded);
 			setRevealed(arrival.revealed);
 		} else if (pendingId) {
 			// Probe arrival (flicker round): open iff following at the bottom.
 			// Painted in THIS render — no stale-open frame, no after-paint flip.
-			setExpanded(probeArrivalExpanded(atBottomRef.current));
+			setExpanded(probeArrivalExpanded(following));
 		}
+	}
+
+	// Practice-problem ARRIVAL (02.12.2026), decided during render like the
+	// questions above: a new problem opens only while the learner follows at
+	// the bottom; scrolled up in history it lands as the folded bar (before,
+	// it inherited whatever state the dock was in and pulled him down).
+	const practiceId = practice?.toolCallId ?? null;
+	const prevPracticeIdRef = useRef(practiceId);
+	if (practiceId !== prevPracticeIdRef.current) {
+		prevPracticeIdRef.current = practiceId;
+		if (practiceId && !pendingId) setExpanded(practiceArrivalExpanded(following));
 	}
 
 	// New question MID-SESSION (flicker round): the open/closed state itself
@@ -2387,11 +2465,14 @@ function DockOverlay({
 	// learner leaving, and the dock flashed open → bar → open; reproduced
 	// frame-by-frame 2026-09-26, d peaked ~405px). On session mount the dock
 	// starts in its initial state — no scroll, no morph.
+	// A new practice problem is the same motion class (02.12.2026).
+	const arrivalKey = pendingId ?? practiceId;
+	const initialArrivalRef = useRef(arrivalKey);
 	useEffect(() => {
-		if (!pendingId || pendingId === initialPendingRef.current) return;
-		if (!requiresReveal && atBottomRef.current) void suppressFoldDuringReveal();
-		// fire only when a NEW question lands
-	}, [pendingId]);
+		if (!arrivalKey || arrivalKey === initialArrivalRef.current) return;
+		if (!requiresReveal && followingRef.current) void suppressFoldDuringReveal();
+		// fire only when a NEW question or problem lands
+	}, [arrivalKey]);
 
 	// ── Fold machine (position, not velocity — owner, scroll round 1) ──
 	// The dock is an overlay: folding is visual-only and scroll geometry never
@@ -2464,18 +2545,20 @@ function DockOverlay({
 	}, []);
 
 	// The reserve grows immediately, but never shrinks while a question or
-	// practice problem owns the dock: shrinking flow space could pin a nearby
-	// learner back to the bottom. Composer mode may give space back.
+	// practice problem owns the dock, nor while the learner has scrolled away
+	// from the bottom (holdsReserve): shrinking flow space could pin a nearby
+	// learner back to the bottom. Composer mode may give space back once he
+	// follows again (the per-render measure below re-offers on that flip).
 	const reserveRef = useRef(0);
 	const offer = useCallback((blockH: number) => {
 		const next = blockH + GRADIENT_H;
-		if (next <= reserveRef.current + 0.5 && pendingRef.current) return;
+		if (holdsReserve(next, reserveRef.current, pendingRef.current, leftRef.current)) return;
 		// Stamp growth at the source, including child-only field resizes, so
 		// stick-to-bottom's catch-up is not mistaken for the learner leaving.
 		if (shouldStampGeometryMute(next, reserveRef.current, pendingRef.current)) geometryAtRef.current = Date.now();
 		reserveRef.current = next;
 		onReserve(next);
-	}, [onReserve]);
+	}, [onReserve, leftRef]);
 
 	// The overlay must not paint over the scroller's scrollbar (owner, scroll
 	// round 2): the scroller reserves symmetric gutters (scrollbar-gutter:
@@ -2525,10 +2608,10 @@ function DockOverlay({
 		const root = blockRef.current;
 		const el = scrollRef.current;
 		if (!root || !el) return;
-		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el);
+		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el, leave);
 		root.addEventListener("wheel", onWheel, { passive: false });
 		return () => root.removeEventListener("wheel", onWheel);
-	}, [scrollRef]);
+	}, [scrollRef, leave]);
 
 	// Explicit expand (bar click): the smooth scroll to the bottom takes
 	// hundreds of ms, during which the position is still legitimately inside
@@ -2547,7 +2630,7 @@ function DockOverlay({
 		intentTimerRef.current = setTimeout(() => {
 			expandIntentRef.current = false;
 		}, 2000);
-		return Promise.resolve(scrollToBottom()).finally(() => {
+		return Promise.resolve(follow()).finally(() => {
 			clearTimeout(intentTimerRef.current);
 			expandIntentRef.current = false;
 		});
@@ -2609,19 +2692,25 @@ function DockOverlay({
 				// INTENT-GATED FOLD (owner ruling, 2026-10-05): distance alone
 				// folded on stick-to-bottom's catch-up transients; a real fold
 				// needs the distance AND stick-to-bottom agreeing the learner
-				// left the bottom.
-				if (d > COLLAPSE_DIST && !expandIntentRef.current && !atBottomRef.current) setExpanded(false);
+				// left the bottom (or the learner having scrolled away himself,
+				// read live: the render-time followingRef can lag this event).
+				if (d > COLLAPSE_DIST && !expandIntentRef.current && (leftRef.current || !followingRef.current)) setExpanded(false);
 			} else if (d < EXPAND_DIST) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
 				if (requiresRevealRef.current && !revealedRef.current) return;
+				// Only the learner's own return re-opens (02.12.2026): the view
+				// landing at the bottom because content shrank under him is not
+				// him coming back. useFollowBottom's listener (registered first)
+				// has already cleared `left` for this event when it was him.
+				if (leftRef.current) return;
 				setExpanded(true);
-				void scrollToBottom();
+				void follow();
 			}
 		};
 		el.addEventListener("scroll", onScroll, { passive: true });
 		return () => el.removeEventListener("scroll", onScroll);
-	}, [scrollRef, scrollToBottom]);
+	}, [scrollRef, follow, leftRef]);
 
 	// The settled block height (gradient excluded), offered to the spacer.
 	// Only ever called with NATURAL heights — never the animated mid-morph

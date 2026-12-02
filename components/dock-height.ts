@@ -142,16 +142,34 @@ export function useDockHeight({
 	}, [measure, mode, expanded, scrollRef, blockRef, viewportRef, bodyRef, contentRef]);
 }
 
-/** Overlay and transcript are siblings. Keep native scrolling in an actual
- * scroll container (including the short-window viewport), then forward only
- * at its edge. overflow:hidden/visible boxes cannot consume the wheel. */
-export function forwardDockWheel(event: WheelEvent, root: HTMLElement, transcript: HTMLElement) {
-	if (event.deltaY === 0) return;
+/** Does a scroll container between the wheel's target and `root` (exclusive)
+ * still have room to move in the wheel's direction? Then the wheel is its,
+ * not the transcript's. overflow:hidden/visible boxes cannot consume it. */
+export function innerScrollerTakes(event: WheelEvent, root: HTMLElement): boolean {
 	for (let n = event.target as HTMLElement | null; n && n !== root; n = n.parentElement) {
 		if (!(n instanceof HTMLElement) || !/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)) continue;
 		if (n.scrollHeight - n.clientHeight < 2) continue;
-		if (event.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop < n.scrollHeight - n.clientHeight - 0.5) return;
+		if (event.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop < n.scrollHeight - n.clientHeight - 0.5) return true;
 	}
+	return false;
+}
+
+/** Overlay and transcript are siblings. Keep native scrolling in an actual
+ * scroll container (including the short-window viewport), then forward only
+ * at its edge. A forwarded wheel UP is the learner leaving the bottom
+ * (02.12.2026): `onScrollUp` releases the stick-to-bottom lock BEFORE the
+ * transcript moves. Its own wheel listener never sees this wheel (the
+ * overlay is a sibling), so without it the lock held and every growth
+ * pulled the learner back down. */
+export function forwardDockWheel(
+	event: WheelEvent,
+	root: HTMLElement,
+	transcript: HTMLElement,
+	onScrollUp?: () => void,
+) {
+	if (event.deltaY === 0) return;
+	if (innerScrollerTakes(event, root)) return;
 	event.preventDefault();
+	if (event.deltaY < 0 && transcript.scrollHeight - transcript.clientHeight >= 2) onScrollUp?.();
 	transcript.scrollTop += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? transcript.clientHeight : 1);
 }

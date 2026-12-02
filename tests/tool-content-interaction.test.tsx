@@ -76,7 +76,9 @@ test("committed-answer reveals keep the first paragraph inline without flattenin
 	const root = createRoot(host);
 	try {
 		await act(async () => root.render(<AnsweredCard answer={answer} input={input} />));
-		const paragraphs = host.querySelectorAll("p");
+		// The learner's own answer renders as markdown too (LearnerText,
+		// 02.12.2026): its paragraph is not part of the tool content.
+		const paragraphs = [...host.querySelectorAll("p")].filter((p) => p.textContent !== "Synthetic answer");
 		assert.equal(paragraphs.length, 3, "question plus two committed-answer paragraphs");
 		assert.ok(paragraphs[1]!.parentElement!.classList.contains("[&>p:first-child]:inline"));
 		assert.ok(!paragraphs[1]!.parentElement!.classList.contains("[&_p]:inline"));

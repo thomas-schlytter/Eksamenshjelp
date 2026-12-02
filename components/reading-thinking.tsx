@@ -3,6 +3,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { PathInput } from "@/components/path-input";
+import { MathPreview } from "@/components/learner-text";
 
 /**
  * The reading-thinking field (owner design 2026-10-03, "two questions per
@@ -105,6 +106,7 @@ export function ReadingThinkingField({
 				placeholder="Skriv det du tenker mens du leser."
 				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 			/>
+			<MathPreview text={draft} className="mt-1" />
 		</div>
 	);
 }

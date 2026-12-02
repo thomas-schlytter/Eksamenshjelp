@@ -5,6 +5,7 @@ import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon, XIcon } from "lucide-re
 import { cn } from "@/lib/utils";
 import { INSERT_FILE_PATHS_EVENT, PathInput } from "@/components/path-input";
 import { AnswerUploadButton, firstImageFile, saveAttachment, withAnswerPaths } from "@/components/answer-upload";
+import { MathPreview } from "@/components/learner-text";
 
 /**
  * The chat composer — content row ONLY (the persistent rounded shell lives in
@@ -168,6 +169,7 @@ export function Composer({
 		else if (action === "next") onNext?.();
 	};
 	return (
+		<>
 		<form
 			data-testid="composer"
 			className="relative flex items-end gap-1.5 p-1.5"
@@ -264,5 +266,8 @@ export function Composer({
 					</button>
 				)}
 		</form>
+		{/* The rendered look of the draft, only while it holds math. */}
+		<MathPreview text={value} className="mx-1.5 mb-1.5" />
+		</>
 	);
 }
