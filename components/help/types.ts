@@ -9,7 +9,7 @@ import type { KeyAction } from "@/src/core";
 
 /** Settings dialog sections. Mirrors SECTIONS in
  *  components/settings/settings-dialog.tsx (pinned by tests/help-registry). */
-export const SETTINGS_SECTION_IDS = ["keys", "agent", "appearance", "graph", "keyboard", "general"] as const;
+export const SETTINGS_SECTION_IDS = ["personal", "keys", "agent", "appearance", "graph", "keyboard", "general"] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
 
 export type ThemeMode = "light" | "dark" | "system";

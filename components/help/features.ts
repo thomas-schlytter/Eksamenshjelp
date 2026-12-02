@@ -169,6 +169,13 @@ export const FEATURES: readonly FeatureEntry[] = [
 		action: { kind: "theme", mode: "system" },
 	},
 	{
+		id: "innstillinger-om-deg",
+		title: "Velg hvordan jeg skal være",
+		description: "Navnet ditt, personligheten til Læreren, studiene dine og det appen har lært av tilbakemeldingene dine.",
+		keywords: ["om deg", "navn", "personlighet", "tone", "snill", "streng", "oppmuntrende", "morsom", "studier", "tommel", "tilbakemelding", "lært"],
+		action: { kind: "settings", section: "personal" },
+	},
+	{
 		id: "innstillinger-kunnskapskart",
 		title: "Innstillinger for kunnskapskartet",
 		description: "Velg hvordan kartet skal vises.",
