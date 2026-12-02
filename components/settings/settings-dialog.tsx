@@ -53,6 +53,8 @@ import { notifySettingsSaved } from "@/components/settings-signal";
 import { KeysSection } from "./keys-section.tsx";
 import { Hint } from "@/components/ui/hint";
 import { AppearanceSection, GraphSection } from "./appearance-section.tsx";
+import { PersonalSection } from "./personal-section.tsx";
+import type { PersonalSettings } from "@/src/core";
 import { KeyboardSection } from "./keyboard-section.tsx";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
 import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
@@ -61,6 +63,9 @@ import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
  *  prose is out; only the keyboard note stays (storage location is a
  *  real question users ask). */
 const SECTIONS = [
+	// «Om deg» leads (personalisering-runden, 02.12.2026); the dialog still
+	// LANDS on Koble til AI unless a caller deep-links elsewhere.
+	{ id: "personal", label: "Om deg" },
 	{ id: "keys", label: "Koble til AI" },
 	{ id: "agent", label: "Agent" },
 	{ id: "appearance", label: "Utseende" },
@@ -231,7 +236,7 @@ export function SettingsDialogBody({
 	const [saving, setSaving] = useState(0);
 	const write = useCallback(
 		async (
-			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction",
+			section: "general" | "agent" | "models" | "appearance" | "graph" | "compaction" | "personal",
 			body: object,
 		) => {
 			setError(null);
@@ -373,6 +378,16 @@ export function SettingsDialogBody({
 						</p>
 					) : (
 						<div>
+							{active === "personal" && (
+								<SettingsSection title="Om deg" testid="section-personal">
+									<PersonalSection
+										personal={record.personal}
+										onSectionChange={(next: PersonalSettings) =>
+											void write("personal", next)
+										}
+									/>
+								</SettingsSection>
+							)}
 							{active === "general" && (
 								<SettingsSection
 									title="Generelt"

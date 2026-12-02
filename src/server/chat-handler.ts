@@ -50,6 +50,9 @@ import { registerTurn, rememberTurnFailure, unregisterTurn } from "./turn-runs.t
 import { persistTurn, triggerExtraction, TurnPersistenceError } from "./turn-service.ts";
 import { hasProbeDone, hasUnresolvedQuestion, newReposeCallId } from "../core/native-messages.ts";
 import { composeInstructions } from "../agent/teacher-agent.ts";
+import { readLearnedRules } from "./learned-rules.ts";
+import type { EffectiveSettings } from "../core/settings-resolution.ts";
+import type { ChatKind } from "../core/contracts/chat.ts";
 import { ensureCompacted, kickCompaction, effectiveThresholdTokens } from "./compaction.ts";
 import { catalogContextLimits, refreshConnectionCatalog } from "./model-catalog.ts";
 import { emit } from "../core/events.ts";
@@ -89,6 +92,20 @@ import type {CallUsage} from "../core/contracts.ts";
  * already in progress when the opt-in is switched off. */
 function connectionBackgroundAllowed(provider: string): boolean {
 	return subscriptionBackgroundAllowed(provider) && (provider !== CLAUDE_CODE_PROVIDER || providerKeyPresent(provider));
+}
+
+/** The compaction budget's system-prompt estimate (≈ 4 chars/token): the
+ *  same composition the turn's agent gets — overrides, exam overlay,
+ *  persona voice, «The learner» and the learned rules — so a long custom
+ *  persona or rule list is counted. Teach sessions estimate with the
+ *  (larger) teacher prompt, as before. */
+function systemPromptTokens(kind: ChatKind | undefined, settings: Pick<EffectiveSettings, "agent" | "personal">): number {
+	const prompt = composeInstructions(kind === "practice" ? "practice" : "teacher", settings.agent.prompts, {
+		...(kind === "exam" ? { exam: true } : {}),
+		personal: settings.personal,
+		learnedRules: readLearnedRules(),
+	});
+	return Math.ceil(prompt.length / 4);
 }
 
 function settlementErrorText(error: unknown): string {
@@ -293,7 +310,7 @@ export async function handleChatInput(
 				effective.compaction?.thresholdTokens,
 				catalogContextLimits().get(modelIdForCompaction),
 			),
-			systemPromptTokens: Math.ceil(composeInstructions(record.kind === "practice" ? "practice" : "teacher").length / 4),
+			systemPromptTokens: systemPromptTokens(record.kind, effective),
 		},
 		chatId,
 	);
@@ -465,6 +482,11 @@ export async function handleChatInput(
 		promptSwitches: effective.agent.prompts,
 		// Exam sessions (2026-11-12): the exam prompt overlay.
 		...(record.kind === "exam" ? { exam: true } : {}),
+		// «Om deg» + 👍/👎 (02.12.2026): the persona voice, «The learner»
+		// and the learned rules reach every conversation role (prober,
+		// teacher, practice, exam) — background subagents never see them.
+		personal: effective.personal,
+		learnedRules: readLearnedRules(),
 	};
 	// EXAM MODE: a session started from a course ("fag") gets topic_status
 	// in whichever registry this turn builds; the port keeps the agent layer
@@ -711,7 +733,7 @@ export async function handleChatInput(
 							fresh.compaction?.thresholdTokens,
 							catalogContextLimits().get(kickModelId),
 						),
-						systemPromptTokens: Math.ceil(composeInstructions(freshRecord.kind === "practice" ? "practice" : "teacher").length / 4),
+						systemPromptTokens: systemPromptTokens(freshRecord.kind, fresh),
 					};
 				}, chatId);
 		}

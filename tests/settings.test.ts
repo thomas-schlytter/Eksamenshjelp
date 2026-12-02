@@ -226,3 +226,37 @@ describe("sanitizeUserSettings", () => {
 		]);
 	});
 });
+
+describe("sanitizeUserSettings: the `personal` section («Om deg», 02.12.2026)", () => {
+	it("trims and cuts the free text, keeps list values, drops unknown keys", () => {
+		const out = sanitizeUserSettings({
+			version: 1,
+			personal: {
+				name: `  ${"Ingrid\n".repeat(10)}  `,
+				persona: "streng",
+				customPersona: `  ${"x".repeat(600)}`,
+				field: "Juss",
+				level: "Master",
+				finishYear: "2027",
+				extra: "dropped",
+			},
+		});
+		assert.ok(out?.personal);
+		assert.equal(out.personal.name!.length, 40, "cut to NAME_MAX");
+		assert.ok(!out.personal.name!.includes("\n"), "the name is one line");
+		assert.equal(out.personal.customPersona!.length, 500, "cut to CUSTOM_PERSONA_MAX");
+		assert.equal(out.personal.persona, "streng");
+		assert.deepEqual([out.personal.field, out.personal.level, out.personal.finishYear], ["Juss", "Master", "2027"]);
+		assert.equal("extra" in out.personal, false);
+	});
+
+	it("an invalid persona or list value drops the field; empty strings drop; a junk section is {}", () => {
+		const out = sanitizeUserSettings({
+			version: 1,
+			personal: { name: "   ", persona: "sint", customPersona: "", field: "Astrologi", level: 3, finishYear: "2019" },
+		});
+		assert.deepEqual(out?.personal, {});
+		assert.deepEqual(sanitizeUserSettings({ version: 1, personal: "Ingrid" })?.personal, {});
+		assert.equal(sanitizeUserSettings({ version: 1 })?.personal, undefined, "absent stays absent");
+	});
+});

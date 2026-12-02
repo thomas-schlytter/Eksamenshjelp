@@ -22,6 +22,8 @@ import { KEYBOARD_ACTIONS } from "../src/core/index.ts";
 import { DictationLanguageSetting } from "../components/dictation-language.tsx";
 import { SettingsMenuTrigger } from "../components/settings/controls.tsx";
 import { SubscriptionConnections } from "../components/settings/subscription-connections.tsx";
+import { PREVIEW_CUSTOM_HINT, PREVIEW_QUESTION, PersonalSection, previewReply, withPersonalField } from "../components/settings/personal-section.tsx";
+import { PERSONAS } from "../src/core/personal.ts";
 
 /** The full opening tag of the element carrying a testid — attribute
  *  order in React output is not contractual, so assertions run on the
@@ -49,10 +51,13 @@ describe("SettingsDialog (the designed surface, SSR)", () => {
 		assert.ok(html.includes('role="dialog"'));
 		assert.ok(html.includes('aria-modal="true"'));
 		assert.ok(html.includes('aria-label="Lukk innstillinger"'));
-		for (const id of ["general", "keys", "agent", "appearance", "graph", "keyboard"]) {
+		for (const id of ["personal", "general", "keys", "agent", "appearance", "graph", "keyboard"]) {
 			assert.ok(html.includes(`data-testid="settings-nav-${id}"`), id);
 		}
-		// Providers is the first landing section; internal keys deep links survive.
+		// «Om deg» leads the nav (02.12.2026)…
+		assert.ok(html.indexOf('data-testid="settings-nav-personal"') < html.indexOf('data-testid="settings-nav-keys"'));
+		assert.ok(html.includes(">Om deg</button>"));
+		// …while Providers stays the landing section; internal keys deep links survive.
 		assert.ok(tagOf(html, "settings-nav-keys").includes('aria-current="true"'));
 		assert.ok(html.indexOf('data-testid="settings-nav-keys"') < html.indexOf('data-testid="settings-nav-general"'));
 		assert.ok(tagOf(html, "settings-nav-keyboard").includes('aria-current="false"'));
@@ -322,6 +327,52 @@ describe("AppearanceSection (thin SSR)", () => {
 			<AppearanceSection appearance={{ background: "#1a1a2e" }} onSectionChange={() => {}} />,
 		);
 		assert.ok(html.includes(`value="#1a1a2e"`));
+	});
+});
+
+describe("PersonalSection — «Om deg» (thin SSR, 02.12.2026)", () => {
+	it("name, the four persona cards + the wide «Annet», the preview, the studies and the learned rules", () => {
+		const html = renderToStaticMarkup(<PersonalSection personal={undefined} onSectionChange={() => {}} />);
+		assert.ok(tagOf(html, "input-personal-name").includes('placeholder="Fornavn, f.eks. Ingrid"'));
+		for (const id of ["snill", "streng", "rolig", "morsom", "annet"]) assert.ok(html.includes(`data-testid="persona-${id}"`), id);
+		// absent persona = snill: its card is checked, its sample is the preview
+		assert.ok(tagOf(html, "persona-snill").includes('aria-checked="true"'));
+		assert.ok(tagOf(html, "persona-streng").includes('aria-checked="false"'));
+		assert.ok(tagOf(html, "persona-annet-card").includes("col-span-2"), "«Annet» spans both columns");
+		assert.ok(!html.includes('data-testid="input-personal-custom"'), "the text field opens only when «Annet» is chosen");
+		assert.ok(html.includes(PREVIEW_QUESTION));
+		assert.ok(html.includes(PERSONAS.find((p) => p.id === "snill")!.sampleReply!));
+		for (const id of ["select-personal-field", "select-personal-level", "select-personal-finish"]) {
+			assert.ok(html.includes(`data-testid="${id}"`), id);
+		}
+		assert.equal((html.match(/>Ikke valgt</g) ?? []).length, 3);
+		assert.ok(html.includes('data-testid="personal-learned"'));
+		assert.ok(html.includes("Lært av tilbakemeldingene dine"));
+	});
+
+	it("a stored persona drives the cards and the preview", () => {
+		const html = renderToStaticMarkup(<PersonalSection personal={{ persona: "streng", name: "Ingrid", field: "Juss" }} onSectionChange={() => {}} />);
+		assert.ok(tagOf(html, "persona-streng").includes('aria-checked="true"'));
+		assert.ok(tagOf(html, "input-personal-name").includes('value="Ingrid"'));
+		assert.ok(html.includes(PERSONAS.find((p) => p.id === "streng")!.sampleReply!));
+		assert.ok(html.includes('<option value="Juss" selected="">'));
+	});
+
+	it("«Annet» opens the text field; the preview shows his words, or the hint while empty", () => {
+		const empty = renderToStaticMarkup(<PersonalSection personal={{ persona: "annet" }} onSectionChange={() => {}} />);
+		assert.ok(tagOf(empty, "input-personal-custom").includes("Snakk som en trener"));
+		assert.ok(empty.includes(PREVIEW_CUSTOM_HINT));
+		const written = renderToStaticMarkup(<PersonalSection personal={{ persona: "annet", customPersona: "Kort og peppende." }} onSectionChange={() => {}} />);
+		assert.ok(written.includes(">Kort og peppende.</p>"), "his words are Læreren's preview answer");
+		assert.ok(!written.includes(PREVIEW_CUSTOM_HINT));
+	});
+
+	it("the pure helpers: an empty value removes the field; previews per persona", () => {
+		assert.deepEqual(withPersonalField({ name: "A", field: "Juss" }, "field", ""), { name: "A" });
+		assert.deepEqual(withPersonalField({}, "level", "Master"), { level: "Master" });
+		assert.equal(previewReply("annet", "  "), null);
+		assert.equal(previewReply("annet", "Hei"), "Hei");
+		assert.equal(previewReply("rolig", ""), PERSONAS.find((p) => p.id === "rolig")!.sampleReply);
 	});
 });
 

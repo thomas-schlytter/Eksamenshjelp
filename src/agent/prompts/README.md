@@ -12,7 +12,13 @@ The runtime composes prompts for **prober**, **teacher** and **practice** agents
 
 Directory discovery accepts only filenames matching `^\d+-[\w.-]+\.md$` and sorts them lexicographically by filename. Keep numeric prefixes consistently padded when order matters. The teaching base supplies the agent's purpose/philosophy; language, voice, accuracy, mental-model, question, confidence, file and formatting guidance are separate shared fragments. The teacher's method and planning/teaching doctrine live in its own directory; probing doctrine lives in `prober/`.
 
-Practice has its own base and doctrine. Its shared appendix is explicitly allowlisted in the loader: `05-language.md`, `10-voice.md`, `15-accuracy.md`, `16-mental-model.md`, `40-formatting.md` and `45-learner-rules.md` (the learner's own standing rules), in sorted order. Other shared fragments do **not** automatically enter practice. Adding a new shared fragment includes it in prober/teacher composition, but not practice unless the allowlist changes.
+Practice has its own base and doctrine. Its shared appendix is explicitly allowlisted in the loader: `05-language.md`, `10-voice.md`, the persona voices `11-voice-*.md`, `15-accuracy.md`, `16-mental-model.md`, `40-formatting.md` and `45-learner-rules.md` (the learner's own standing rules), in sorted order. Other shared fragments do **not** automatically enter practice. Adding a new shared fragment includes it in prober/teacher composition, but not practice unless the allowlist changes.
+
+## Personality and the learner («Om deg»)
+
+The voice is two segments. `shared/10-voice.md` holds the rules every personality keeps (wrong answers named plainly, no false confidence, accuracy first). Right after it comes **one** persona voice, `shared/11-voice-<persona>.md` (`snill`, `streng`, `rolig`, `morsom`, `annet`), chosen from the settings record's `personal.persona` (absent = `snill`). The segment **list** (settings UI, route validation) shows all five, so each is overridable; **composition** keeps only the chosen one. `annet` is a frame: the learner's own description is appended to it as a blockquote, and with no description the default voice composes instead.
+
+Two dynamic segments trail every conversation prompt (prober, teacher, practice and the exam overlays), built in `composeInstructions` from the turn's settings and not overridable: `## The learner` (name and studies, only what is known) and `## What the learner told you about your answers` (the learned 👍/👎 rules from `readLearnedRules()`, only when there are any). Background subagents never compose these.
 
 ## Overrides and defaults
 
