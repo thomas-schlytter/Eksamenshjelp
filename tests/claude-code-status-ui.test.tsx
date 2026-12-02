@@ -19,7 +19,7 @@ const status = (state: ClaudeCodeStatus["state"], version: string | null = null)
 const button = () => document.querySelector<HTMLButtonElement>('[data-testid="claude-code-check-again"]')!;
 const toggle = () => document.querySelector<HTMLButtonElement>('[role="switch"]')!;
 const label = () => document.querySelector('[role="status"]')?.textContent;
-function fixture(probe: (init?: RequestInit) => Promise<Response>, enabled = true, failSave = false) {
+function fixture(probe: (init?: RequestInit) => Promise<Response>, enabled = true, failSave = false, testProbe?: (init?: RequestInit) => Promise<Response>) {
 	const calls: string[] = [];
 	let on = enabled;
 	globalThis.fetch = (async (url, init) => {
@@ -32,6 +32,11 @@ function fixture(probe: (init?: RequestInit) => Promise<Response>, enabled = tru
 			return Response.json({ settings: { version: 1, claudeCode: { enabled: on } } });
 		}
 		if (url === "/api/models") return Response.json({ models: on ? [{ provider: "claude-code", id: "sonnet" }] : [] });
+		if (url === "/api/claude-code/test") {
+			assert.equal(init?.method, "POST"); assert.equal(new Headers(init?.headers).get("x-learnharness-claude-code"), "1");
+			assert(testProbe, "the connection test runs only when asked for");
+			return testProbe(init);
+		}
 		assert.equal(url, "/api/claude-code");
 		assert.equal(init?.cache, "no-store");
 		assert.equal(new Headers(init?.headers).get("x-learnharness-claude-code"), "1");
@@ -138,4 +143,55 @@ test("persisted toggle updates invalidate shared model availability in both dire
 	assert.equal(models(), "");
 	await act(async () => toggle().click()); assert.equal(models(), "claude-code:sonnet");
 	await act(async () => toggle().click()); assert.equal(models(), "");
+});
+
+const testButton = () => document.querySelector<HTMLButtonElement>('[data-testid="claude-code-test"]')!;
+const testResult = () => document.querySelector('[data-testid="claude-code-test-result"]');
+const NOT_LOGGED_IN = "Du er ikke logget inn i Claude. Åpne Terminal, skriv claude og logg inn. Kom så tilbake og trykk «Sjekk på nytt».";
+
+test("«Test tilkoblingen» sends one test message and shows the answer; the version status stays first", async () => {
+	let tests = 0;
+	let release!: (response: Response) => void;
+	const calls = fixture(async () => Response.json(status("meets-minimum", "2.1.310")), true, false, () => { tests++; return new Promise<Response>((done) => { release = done; }); });
+	await mount();
+	assert.equal(testButton().textContent, "Test tilkoblingen"); assert.equal(testResult(), null);
+	assert(!calls.includes("POST /api/claude-code/test"), "mounting never sends a message to Claude");
+	await act(async () => testButton().click());
+	assert(testButton().disabled); assert(button().disabled);
+	assert.equal(testResult()?.textContent, "Sender en kort testmelding til Claude …");
+	await act(async () => release(Response.json({ ok: true })));
+	assert.equal(testResult()?.textContent, "Claude svarte. Du er koblet til."); assert.equal(testResult()?.getAttribute("role"), "status");
+	assert.equal(label(), "Versjon 2.1.310 · oppfyller minstekravet");
+	assert.equal(tests, 1); assert(!testButton().disabled);
+});
+
+test("a not-logged-in answer shows its message; «Sjekk på nytt» then tests again too", async () => {
+	let tests = 0;
+	fixture(async () => Response.json(status("meets-minimum", "2.1.310")), true, false, async () => ++tests === 1
+		? Response.json({ ok: false, reason: "not-logged-in", message: NOT_LOGGED_IN })
+		: Response.json({ ok: true }));
+	await mount();
+	await act(async () => testButton().click());
+	assert.equal(testResult()?.textContent, NOT_LOGGED_IN); assert.equal(testResult()?.getAttribute("role"), "alert");
+	await act(async () => button().click());
+	assert.equal(tests, 2); assert.equal(testResult()?.textContent, "Claude svarte. Du er koblet til.");
+	await act(async () => button().click());
+	assert.equal(tests, 2, "after a passing test, «Sjekk på nytt» only re-checks the installation");
+});
+
+for (const failure of ["network", "payload", "forbidden"] as const) test(`a ${failure} failure of the test shows a plain retry message, never raw output`, async () => {
+	fixture(async () => Response.json(status("meets-minimum", "2.1.310")), true, false, async () => {
+		if (failure === "network") throw new Error("offline /private/path");
+		if (failure === "payload") return Response.json({ ok: "yes" });
+		return Response.json({ ok: false, reason: "error", message: "Claude Code er slått av i Eksamenshjelp. Slå det på, og prøv igjen." }, { status: 403 });
+	});
+	await mount(); await act(async () => testButton().click());
+	assert.equal(testResult()?.textContent, failure === "forbidden" ? "Claude Code er slått av i Eksamenshjelp. Slå det på, og prøv igjen." : "Kunne ikke teste tilkoblingen. Prøv igjen.");
+});
+
+test("switching Claude Code off clears the test result", async () => {
+	fixture(async () => Response.json(status("meets-minimum", "2.1.310")), true, false, async () => Response.json({ ok: true }));
+	await mount(); await act(async () => testButton().click()); assert(testResult());
+	await act(async () => toggle().click()); assert.equal(testResult(), null); assert(!testButton());
+	await act(async () => toggle().click()); assert.equal(testResult(), null, "a new session starts without an old verdict");
 });

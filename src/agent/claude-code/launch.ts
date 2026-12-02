@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { getClaudeBinary } from "./binary.ts";
-import { inspectClaudeInstallation, readClaudeVersion, type ReadClaudeVersion } from "./installation.ts";
+import { getClaudeBinary, withClaudePath } from "./binary.ts";
+import { inspectClaudeInstallation, readClaudeVersionCached, type ReadClaudeVersion } from "./installation.ts";
 import type { RunClaude } from "./stream.ts";
 
 export class ClaudeLaunchError extends Error {}
@@ -8,12 +8,15 @@ export class ClaudeLaunchError extends Error {}
 /** Injectable seams keep all verification offline; production uses the installed CLI. */
 export function createClaudeLauncher({
 	findBinary = getClaudeBinary,
-	readVersion = readClaudeVersion,
+	readVersion = readClaudeVersionCached,
 	spawnProcess = spawn,
+	childEnv = withClaudePath,
 }: {
 	findBinary?: () => string | null;
 	readVersion?: ReadClaudeVersion;
 	spawnProcess?: typeof spawn;
+	/** PATH for the child: an npm-installed claude needs `node` (see binary.ts). */
+	childEnv?: (env: NodeJS.ProcessEnv, binary: string) => NodeJS.ProcessEnv;
 } = {}): RunClaude {
 	return async (args, options) => {
 		if (options.signal?.aborted) throw new ClaudeLaunchError("Request was aborted");
@@ -27,6 +30,6 @@ export function createClaudeLauncher({
 			throw new ClaudeLaunchError("Kunne ikke sjekke versjonen av Claude Code. Sjekk installasjonen utenfor Eksamenshjelp og prøv igjen.");
 		}
 		if (options.signal?.aborted) throw new ClaudeLaunchError("Request was aborted");
-		return spawnProcess(binary, args, { cwd: options.cwd, env: options.env, stdio: "pipe" });
+		return spawnProcess(binary, args, { cwd: options.cwd, env: childEnv(options.env, binary), stdio: "pipe" });
 	};
 }

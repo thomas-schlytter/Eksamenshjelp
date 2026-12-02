@@ -257,7 +257,8 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 	};
 	return <Context.Provider value={context}>
 		{children}
-		{dialog && <AccountDialog key={`${dialog.kind}:${dialog.kind === "manage" && !!dialog.confirm}`} onClose={close} busy={busy && operation.current !== "login"}>
+		{/* A sign-in waiting in the browser is stopped only by «Avbryt», never by Escape or a stray click outside. */}
+		{dialog && <AccountDialog key={`${dialog.kind}:${dialog.kind === "manage" && !!dialog.confirm}`} onClose={close} busy={busy && operation.current !== "login"} dismissible={!status.pending && !(busy && operation.current === "login")}>
 			<h2 className="text-sm font-semibold text-foreground">ChatGPT</h2>
 			{dialog.kind === "warning" ? <>
 				<p role="alert" className="rounded-sm border border-border px-3 py-2 text-xs text-foreground" data-testid="chatgpt-revocation-warning">{REVOCATION_WARNING_TEXT}</p>
@@ -294,7 +295,7 @@ export function ChatGPTUIProvider({ children }: { children: React.ReactNode }) {
 					<a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Administrer forbruk</a>
 				</div>
 				{!status.available && <p className="mt-3 text-xs text-muted-foreground">Innlogging med ChatGPT er bare tilgjengelig i skrivebordsappen. Tilkoblinger med API-nøkkel er fortsatt tilgjengelige her.</p>}
-				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">Venter på innlogging i nettleseren…</p>}
+				{status.pending && <p role="status" className="mt-3 text-xs text-muted-foreground">Venter på innlogging i nettleseren … Fullfør den der, eller trykk «Avbryt» for å stoppe.</p>}
 				{context.error && <p role="alert" className="mt-3 text-xs text-status-red-ink">{context.error}</p>}
 				{dialog.kind === "manage" && managed && <div className="mt-4 flex flex-wrap items-center justify-between gap-3" data-testid="chatgpt-account-strip">
 					<div data-testid="chatgpt-managed-identity" className="flex min-w-0 items-center gap-2 text-xs text-foreground">
@@ -325,8 +326,8 @@ function ContinueButton({ onClick, disabled, testid = "chatgpt-login" }: { onCli
 	</Button>;
 }
 
-function AccountDialog({ children, onClose, busy }: { children: React.ReactNode; onClose: () => void; busy: boolean }) {
-	return <ConnectionDialog label="ChatGPT-konto" testid="chatgpt-account-dialog" backdropTestid="chatgpt-dialog-backdrop" onClose={onClose} busy={busy}>{children}</ConnectionDialog>;
+function AccountDialog({ children, onClose, busy, dismissible }: { children: React.ReactNode; onClose: () => void; busy: boolean; dismissible: boolean }) {
+	return <ConnectionDialog label="ChatGPT-konto" testid="chatgpt-account-dialog" backdropTestid="chatgpt-dialog-backdrop" onClose={onClose} busy={busy} dismissible={dismissible}>{children}</ConnectionDialog>;
 }
 
 /** Shared compact settings/setup row; account selection precedes the quiet action. */

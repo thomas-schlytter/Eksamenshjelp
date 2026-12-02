@@ -18,7 +18,7 @@ async function signed(client: string, nonce: string, subject = "scratch-user", o
 	return new SignJWT({ nonce, email: "dummy@example.invalid", ...overrides }).setProtectedHeader({ alg: "RS256", kid: "scratch-key" }).setIssuer("https://auth.openai.com").setSubject(subject).setAudience(client).setIssuedAt().setExpirationTime("1h").sign(privateKey);
 }
 function deferred<T = void>() { let resolve!: (value: T) => void; const promise = new Promise<T>((done) => { resolve = done; }); return { resolve, promise }; }
-function fixture(options: { state?: any; expires?: number; timeoutMs?: number; token?: (form: URLSearchParams, url: URL) => Promise<Response>; write?: (next: any) => Promise<void>; read?: () => void; change?: (push: any) => void; provider?: (target: string, init: RequestInit) => Promise<Response | undefined> } = {}) {
+function fixture(options: { state?: any; expires?: number; timeoutMs?: number; token?: (form: URLSearchParams, url: URL) => Promise<Response>; write?: (next: any) => Promise<void>; read?: () => void; change?: (push: any) => void; provider?: (target: string, init: RequestInit) => Promise<Response | undefined>; log?: (line: string) => void } = {}) {
 	let saved = structuredClone(options.state ?? initial());
 	let url!: URL;
 	let writeCount = 0;
@@ -28,6 +28,8 @@ function fixture(options: { state?: any; expires?: number; timeoutMs?: number; t
 		store: { async read() { options.read?.(); return structuredClone(saved); }, async write(next: any) { writeCount++; await options.write?.(next); saved = structuredClone(next); } },
 		openExternal: async (value: string) => { url = new URL(value); },
 		timeoutMs: options.timeoutMs ?? 5000,
+		retryDelayMs: 0,
+		log: options.log,
 		onChange: (push: any) => { options.change?.(push); if (!push.status.pending) changed.resolve(); },
 		fetch: async (target: string, init: RequestInit = {}) => {
 			const form = init.body instanceof URLSearchParams ? init.body : undefined;
@@ -680,5 +682,94 @@ test("private leases bind active account, authority revision and raw visible mod
 		await assert.rejects(f.rawLease(false));
 		for (const mutation of [{ expectedAccountId: "another" }, { expectedAuthorityRevision: catalog.authorityRevision - 1 }, { selectedModelId: "hidden" }]) await assert.rejects(f.rawLease(false, { ...expected, ...mutation }));
 		assert.equal((await f.rawLease(false, expected)).accountId, catalog.accountId);
+	} finally { f.service.close(); }
+});
+
+const SECRETS = ["scratch-oauth-token", "scratch-refresh", "scratch-code", "dummy@example.invalid", "eyJ"];
+function assertLogSafe(lines: string[]) {
+	for (const line of lines) for (const secret of SECRETS) assert(!line.includes(secret), `log line must not carry ${secret}: ${line}`);
+}
+
+for (const [label, first, attempts, succeeds] of [
+	["a network failure", () => Promise.reject(new TypeError("fetch failed")), 2, true],
+	["a 503 answer", () => Promise.resolve(new Response("{}", { status: 503 })), 2, true],
+	["a 400 answer", () => Promise.resolve(Response.json({ error: "invalid_request" }, { status: 400 })), 1, false],
+] as const) test(`token exchange after ${label}: ${attempts === 2 ? "one more attempt" : "no new attempt"}`, async () => {
+	const lines: string[] = [];
+	let tokenCalls = 0;
+	const f = fixture({ log: (line) => lines.push(line), provider: async (target) => target === tokenUrl && ++tokenCalls === 1 ? first() : undefined });
+	try {
+		await f.service.login(); await f.callback(); await f.changed.promise;
+		assert.equal(f.requests.filter((r) => r.url === tokenUrl).length, attempts);
+		const status = await f.service.status();
+		assert.equal(status.accounts.some((a: ChatGPTStatus["accounts"][number]) => a.connected), succeeds);
+		assert.equal(lines[0], "login started (new account)");
+		if (succeeds) {
+			assert.equal(status.error, null);
+			assert(lines.some((line) => line.startsWith("token exchange: retrying once after code=network")));
+			assert.equal(lines.at(-1), "login succeeded");
+		} else {
+			assert.equal(status.error, "Fikk ikke kontakt med ChatGPT. Sjekk nettforbindelsen og prøv igjen.");
+			assert.equal(lines.at(-1), "login failed: code=network step=token status=400 oauth=invalid_request");
+		}
+		assertLogSafe(lines);
+	} finally { f.service.close(); }
+});
+
+test("a JWKS outage is retried once and reported as a network failure, not a failed identity check", async () => {
+	const lines: string[] = [];
+	const f = fixture({ log: (line) => lines.push(line), provider: async (target) => { if (target.endsWith("jwks.json")) throw new TypeError("offline"); return undefined; } });
+	try {
+		await f.service.login(); await f.callback(); await f.changed.promise;
+		assert.equal(f.requests.filter((r) => r.url.endsWith("jwks.json")).length, 2);
+		assert.equal((await f.service.status()).error, "Fikk ikke kontakt med ChatGPT. Sjekk nettforbindelsen og prøv igjen.");
+		assert.equal(f.saved.activeId, null);
+		assert.equal(lines.at(-1), "login failed: code=network step=jwks");
+		assertLogSafe(lines);
+	} finally { f.service.close(); }
+});
+
+test("a token that fails verification is still an identity failure, with the reason in the log", async () => {
+	const lines: string[] = [];
+	const f = fixture({ log: (line) => lines.push(line), token: async (form) => Response.json({ access_token: "scratch-oauth-token", refresh_token: "scratch-refresh", id_token: await signed(form.get("client_id")!, "wrong-nonce"), token_type: "Bearer", expires_in: 3600, scope: SCOPES.join(" ") }) });
+	try {
+		await f.service.login(); await f.callback(); await f.changed.promise;
+		assert.equal((await f.service.status()).error, "ChatGPT-innloggingen kunne ikke bekreftes. Velg den lagrede kontoen du mente, og prøv igjen.");
+		assert.equal(lines.at(-1), "login failed: code=identity step=claims");
+		assertLogSafe(lines);
+	} finally { f.service.close(); }
+});
+
+test("the callback page reaches the browser in full before the listener closes its sockets", async () => {
+	const f = fixture();
+	try {
+		await f.service.login();
+		const response = await f.callback();
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get("connection"), "close");
+		assert.equal(await response.text(), "Gå tilbake til Eksamenshjelp for å se resultatet av innloggingen. Du kan lukke denne fanen.");
+		await f.changed.promise;
+		await assert.rejects(f.callback(), "the listener no longer accepts connections");
+	} finally { f.service.close(); }
+});
+
+test("a failing model catalog notifies once per change, not on every repeated failure", async () => {
+	const pushes: unknown[] = [];
+	let failModels = false;
+	const lines: string[] = [];
+	const f = await loggedIn({ log: (line) => lines.push(line), change: (push) => pushes.push(push), provider: async (target) => failModels && target.endsWith("/models") ? new Response("{}", { status: 500 }) : undefined });
+	try {
+		assert.equal((await f.service.models()).models.length, 1);
+		const before = pushes.length;
+		failModels = true;
+		await f.service.models();
+		assert.equal(pushes.length, before + 1, "losing the catalog is a change");
+		for (let i = 0; i < 3; i++) await f.service.models();
+		assert.equal(pushes.length, before + 1, "the same failure again is not a change: no /api/models reload loop");
+		assert.equal(lines.filter((line) => line.startsWith("model catalog unavailable")).length, 1);
+		failModels = false;
+		assert.equal((await f.service.models()).models.length, 1);
+		assert.equal(pushes.length, before + 2, "recovery is a change");
+		assertLogSafe(lines);
 	} finally { f.service.close(); }
 });

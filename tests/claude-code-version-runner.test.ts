@@ -41,8 +41,9 @@ test("production version runner bounds stdout", { skip: unsupportedShebang }, as
 test("production version runner times out and SIGKILLs an uncooperative fixture", { skip: unsupportedShebang, timeout: 10000 }, async (t) => {
 	const { binary } = fixture(t, "hang");
 	const start = Date.now();
-	await assert.rejects(readClaudeVersion(binary), (error: Error & { signal?: string }) => error.signal === "SIGKILL");
-	assert(Date.now() - start < 8500, "bounded five-second timeout");
+	// Production waits 20 s (CLAUDE_VERSION_TIMEOUT_MS); the bound itself is what is tested here.
+	await assert.rejects(readClaudeVersion(binary, 1_000), (error: Error & { signal?: string }) => error.signal === "SIGKILL");
+	assert(Date.now() - start < 5000, "bounded timeout");
 	const pid = Number(readFileSync(`${binary}.pid`, "utf8"));
 	assert.throws(() => process.kill(pid, 0), /ESRCH/, "fixture no longer exists");
 });
@@ -60,4 +61,18 @@ test("relative PATH is resolved at server cwd and stays the same for probe and m
 	});
 	await launch(["-p"], { cwd: tmpdir(), env: { NODE_ENV: "test" } });
 	assert(spawned, "same verified absolute identity passed to the model launcher");
+});
+
+test("an npm-style `#!/usr/bin/env node` claude runs with the app's minimal PATH: node is found next to it", { skip: unsupportedShebang }, async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "lh-env-node-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const bin = join(dir, "bin"); mkdirSync(bin);
+	// A `node` beside the CLI, as nvm/fnm/Volta lay it out; it marks that it was the one used.
+	writeFileSync(join(bin, "node"), `#!/bin/sh\nLH_FIXTURE_NODE=1 exec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+	const binary = join(bin, "claude");
+	writeFileSync(binary, `#!/usr/bin/env node\nprocess.stdout.write((process.env.LH_FIXTURE_NODE === "1" ? "" : "wrong node\\n") + "2.1.310 (Claude Code)\\n");\n`, { mode: 0o755 });
+	const path = process.env.PATH;
+	process.env.PATH = join(dir, "empty"); // Finder-like: nothing useful on PATH
+	t.after(() => { process.env.PATH = path; });
+	assert.equal(await readClaudeVersion(binary), "2.1.310 (Claude Code)\n");
 });

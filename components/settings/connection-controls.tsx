@@ -20,16 +20,20 @@ export function ConnectionFooter({ leading, children, testid }: { leading?: Reac
 	</div>;
 }
 
-export function ConnectionDialog({ children, onClose, busy, label, testid, backdropTestid }: { children: React.ReactNode; onClose: () => void; busy: boolean; label: string; testid: string; backdropTestid: string }) {
-	const ref = useRef<HTMLDivElement>(null), closeRef = useRef(onClose);
+/** `dismissible={false}`: neither Escape nor a backdrop click closes the dialog,
+ *  only its own buttons (used while a sign-in waits in the browser). */
+export function ConnectionDialog({ children, onClose, busy, label, testid, backdropTestid, dismissible = true }: { children: React.ReactNode; onClose: () => void; busy: boolean; label: string; testid: string; backdropTestid: string; dismissible?: boolean }) {
+	const ref = useRef<HTMLDivElement>(null), closeRef = useRef(onClose), dismissibleRef = useRef(dismissible);
 	closeRef.current = onClose;
-	const backdropDismiss = useBackdropDismiss(() => { if (!busy) onClose(); });
+	dismissibleRef.current = dismissible;
+	const backdropDismiss = useBackdropDismiss(() => { if (!busy && dismissible) onClose(); });
 	useEffect(() => {
 		const previous = document.activeElement as HTMLElement | null;
 		const focusable = () => [...(ref.current?.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled])') ?? [])];
 		focusable()[0]?.focus();
 		const key = (event: KeyboardEvent) => {
-			if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); closeRef.current(); }
+			// Swallowed even when not dismissible, so a dialog underneath does not close instead.
+			if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); if (dismissibleRef.current) closeRef.current(); }
 			else if (event.key === "Tab") {
 				const items = focusable(), first = items[0], last = items.at(-1);
 				if (!first) { event.preventDefault(); return; }
