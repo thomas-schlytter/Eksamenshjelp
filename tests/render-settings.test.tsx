@@ -346,8 +346,9 @@ describe("PersonalSection — «Om deg» (thin SSR, 02.12.2026)", () => {
 			assert.ok(html.includes(`data-testid="${id}"`), id);
 		}
 		assert.equal((html.match(/>Ikke valgt</g) ?? []).length, 3);
-		assert.ok(html.includes('data-testid="personal-learned"'));
-		assert.ok(html.includes("Lært av tilbakemeldingene dine"));
+		assert.ok(html.includes('data-testid="learned-rules"'), "the learned rules carry their own heading");
+		assert.ok(html.includes("Det jeg har lært av tilbakemeldingene dine"));
+		assert.ok(!html.includes(">Lært av tilbakemeldingene dine<"), "no second heading around them");
 	});
 
 	it("a stored persona drives the cards and the preview", () => {

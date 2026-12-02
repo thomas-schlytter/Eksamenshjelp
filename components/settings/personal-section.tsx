@@ -209,9 +209,8 @@ export function PersonalSection({
 					onChange={(v) => save(withPersonalField(latest.current, "finishYear", v))} />
 			</SettingsGroup>
 
-			<SettingsGroup label="Lært av tilbakemeldingene dine" testid="personal-learned">
-				<LearnedRulesList />
-			</SettingsGroup>
+			{/* Carries its own heading («Det jeg har lært av tilbakemeldingene dine»). */}
+			<LearnedRulesList />
 		</>
 	);
 }
