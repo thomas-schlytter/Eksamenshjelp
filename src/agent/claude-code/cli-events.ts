@@ -5,15 +5,32 @@ export type CliUsage = Partial<Pick<Usage, "input" | "output" | "cacheRead" | "c
 
 export type CliBlock = { type: "text" } | { type: "thinking" } | { type: "toolUse"; id: string; name: string };
 
+export type UnstreamedBlock =
+	| { type: "text"; text: string }
+	| { type: "thinking"; thinking: string }
+	| { type: "toolUse"; id: string; name: string; input: unknown };
+
 export type CliEvent =
-	| { type: "messageStart"; usage: CliUsage }
+	/** `id` is the API's message id (`msg_…`), when the CLI gave one. */
+	| { type: "messageStart"; usage: CliUsage; id?: string }
 	| { type: "blockStart"; index: number; block: CliBlock }
 	| { type: "textDelta"; index: number; text: string }
 	| { type: "thinkingDelta"; index: number; thinking: string }
 	| { type: "toolInputDelta"; index: number; partialJson: string }
 	| { type: "blockStop"; index: number }
 	| { type: "messageDelta"; stopReason: string | null; refusalCategory?: string; usage: CliUsage }
-	| { type: "messageStop" }
+	/** `abandonedFrom`: the CLI closed a response it stopped reading (the API's
+	 *  stream failed, stalled or ended early). Blocks at this index and above
+	 *  will never be stored; a retry, the same request without streaming, an
+	 *  error message or nothing may follow (CLI 2.1.333 schema, `abandoned_blocks`). */
+	| { type: "messageStop"; abandonedFrom?: number }
+	/** A complete assistant message line. The CLI writes one per finished
+	 *  block of a streamed response (already seen as stream events), and the
+	 *  same for a response that came without streaming, under an id no
+	 *  `message_start` announced. */
+	| { type: "assistantMessage"; id: string; blocks: UnstreamedBlock[]; stopReason: string | null }
+	/** The CLI's turn ended without an error. */
+	| { type: "resultSuccess" }
 	| { type: "assistantError"; error: string; text: string }
 	| { type: "resultError"; text: string }
 	| { type: "toolResults"; ids: string[]; texts: Record<string, string> }
@@ -42,7 +59,7 @@ type RawDelta = {
 type RawStreamEvent = {
 	type: string;
 	index?: number;
-	message?: { usage?: RawUsage };
+	message?: { id?: string; usage?: RawUsage };
 	content_block?: RawContentBlock;
 	delta?: RawDelta;
 	usage?: RawUsage;
@@ -51,8 +68,13 @@ type RawStreamEvent = {
 type RawCliLine = {
 	type?: string;
 	event?: RawStreamEvent;
+	abandoned_blocks?: { from_block_index?: unknown } | null;
 	error?: string | null;
-	message?: { content?: { type: string; text?: string; tool_use_id?: string; content?: unknown }[] };
+	message?: {
+		id?: string;
+		stop_reason?: string | null;
+		content?: { type: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown }[];
+	};
 	is_error?: boolean;
 	result?: string;
 	subtype?: string;
@@ -126,10 +148,12 @@ function parseBlockEvent(index: number, event: RawStreamEvent): CliEvent | null 
 	}
 }
 
-function parseStreamEvent(event: RawStreamEvent): CliEvent | null {
+function parseStreamEvent(event: RawStreamEvent, line: RawCliLine): CliEvent | null {
 	switch (event.type) {
-		case "message_start":
-			return { type: "messageStart", usage: toUsage(event.message?.usage ?? {}) };
+		case "message_start": {
+			const id = event.message?.id;
+			return { type: "messageStart", usage: toUsage(event.message?.usage ?? {}), ...(typeof id === "string" && id ? { id } : {}) };
+		}
 
 		case "message_delta": {
 			const stopReason = event.delta?.stop_reason ?? null;
@@ -142,12 +166,27 @@ function parseStreamEvent(event: RawStreamEvent): CliEvent | null {
 			};
 		}
 
-		case "message_stop":
-			return { type: "messageStop" };
+		case "message_stop": {
+			const from = line.abandoned_blocks?.from_block_index;
+			return typeof from === "number" && Number.isSafeInteger(from) && from >= 0 ? { type: "messageStop", abandonedFrom: from } : { type: "messageStop" };
+		}
 
 		default:
 			return event.index === undefined ? null : parseBlockEvent(event.index, event);
 	}
+}
+
+function parseAssistantMessage(line: RawCliLine): CliEvent | null {
+	const id = line.message?.id;
+	if (typeof id !== "string" || !id) return null;
+	const blocks: UnstreamedBlock[] = [];
+	for (const block of Array.isArray(line.message?.content) ? line.message.content : []) {
+		if (block.type === "text" && typeof block.text === "string") blocks.push({ type: "text", text: block.text });
+		else if (block.type === "thinking" && typeof block.thinking === "string") blocks.push({ type: "thinking", thinking: block.thinking });
+		else if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") blocks.push({ type: "toolUse", id: block.id, name: block.name, input: block.input ?? {} });
+	}
+	const stopReason = typeof line.message?.stop_reason === "string" ? line.message.stop_reason : null;
+	return { type: "assistantMessage", id, blocks, stopReason };
 }
 
 function getText(line: RawCliLine): string {
@@ -184,11 +223,11 @@ export function parseCliLine(text: string): CliEvent | null {
 
 	switch (line.type) {
 		case "stream_event":
-			return line.event ? parseStreamEvent(line.event) : null;
+			return line.event ? parseStreamEvent(line.event, line) : null;
 
 		case "assistant":
-			if (typeof line.error !== "string") return null;
-			return { type: "assistantError", error: line.error, text: getText(line) };
+			if (typeof line.error === "string") return { type: "assistantError", error: line.error, text: getText(line) };
+			return parseAssistantMessage(line);
 
 		case "user": {
 			const blocks = Array.isArray(line.message?.content) ? line.message.content : [];
@@ -199,7 +238,7 @@ export function parseCliLine(text: string): CliEvent | null {
 		}
 
 		case "result":
-			if (line.is_error !== true) return null;
+			if (line.is_error !== true) return { type: "resultSuccess" };
 			return { type: "resultError", text: getResultErrorText(line) };
 
 		case "rate_limit_event": {

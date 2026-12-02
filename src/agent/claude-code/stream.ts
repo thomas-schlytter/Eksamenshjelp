@@ -27,7 +27,7 @@ import { parseStreamingJson, parseToolCallArguments } from "@earendil-works/pi-a
 import { externalCliEnv } from "../../core/auth-env.ts";
 import type { LhMessage } from "../../core/native-messages.ts";
 import { ClaudeLaunchError, createClaudeLauncher } from "./launch.ts";
-import { parseCliLine, type CliBlock, type CliEvent, type CliUsage } from "./cli-events.ts";
+import { parseCliLine, type CliBlock, type CliEvent, type CliUsage, type UnstreamedBlock } from "./cli-events.ts";
 import { ClaudeCodeError } from "./constants.ts";
 import { recordUsageLimits } from "../usage-limits.ts";
 import { ContextWindowProbe } from "./context-window.ts";
@@ -86,6 +86,7 @@ function refusalMessage(category: string | undefined, fallbackFrom: string | und
 const ABORT_MESSAGE = "Request was aborted";
 const START_FAILED_MESSAGE = "claude CLI failed to start";
 const NO_STOP_REASON_MESSAGE = "claude CLI ended the message without a stop reason";
+const ABANDONED_MESSAGE = "claude CLI stopped reading a reply and sent nothing in its place";
 const NOT_SIGNED_IN_ERROR = "authentication_failed";
 
 export function toEffort(level: ThinkingLevel | undefined): AnthropicEffort {
@@ -166,6 +167,20 @@ class ClaudeTurn {
 	skippedBareCall = false;
 	started = false;
 	finished = false;
+	/** The CLI closed a response it stopped reading (`abandoned_blocks`) and
+	 *  the turn waits for what replaces it: a retry, the same request without
+	 *  streaming, an error, or nothing. */
+	recovering = false;
+	/** The id of the response being rebuilt from `assistant` lines (a
+	 *  response that came without streaming), while it is open. */
+	unstreamedId: string | null = null;
+	/** Ids announced by a streamed `message_start`: their `assistant` lines
+	 *  repeat blocks already seen as stream events. */
+	private readonly streamedIds = new Set<string>();
+	/** The current message's blocks by CLI block index: where each text or
+	 *  thinking block sits in the output, and the intent each tool block became. */
+	private readonly messageContent = new Map<number, number>();
+	private readonly messageIntents = new Map<number, ToolCall>();
 	private refused = false;
 	private refusalCategory: string | undefined;
 
@@ -192,6 +207,13 @@ class ClaudeTurn {
 		switch (event.type) {
 			case "messageStart":
 				this.skippedBareCall = false;
+				this.messageContent.clear();
+				this.messageIntents.clear();
+				if (event.id && event.id !== this.unstreamedId) {
+					// A streamed retry replaces the abandoned response.
+					this.streamedIds.add(event.id);
+					this.recovering = false;
+				}
 				this.updateUsage(event.usage);
 				this.start();
 				return;
@@ -251,6 +273,11 @@ class ClaudeTurn {
 				return;
 
 			case "messageStop":
+				if (event.abandonedFrom !== undefined && this.output.stopReason === "pending") {
+					this.abandon(event.abandonedFrom);
+					return;
+				}
+				this.unstreamedId = null;
 				// Tool intent is not execution admission. The process publishes only
 				// calls that actually reach the authenticated MCP bridge.
 				if (this.output.stopReason !== "toolUse") this.finish();
@@ -313,6 +340,7 @@ class ClaudeTurn {
 	private startBlock(index: number, block: CliBlock): void {
 		const contentIndex = this.output.content.length;
 		this.contentIndexes.set(index, contentIndex);
+		if (block.type !== "toolUse") this.messageContent.set(index, contentIndex);
 
 		switch (block.type) {
 			case "text":
@@ -372,8 +400,47 @@ class ClaudeTurn {
 				this.partialJson.delete(index);
 				this.toolBlocks.delete(index);
 				this.intents.push(block);
+				this.messageIntents.set(index, block);
 				return;
 		}
+	}
+
+	/** The CLI stopped reading this response: blocks from `from` on will never
+	 *  be stored, so they leave the output and the intents, and the turn waits
+	 *  for what replaces them. Lower blocks were stored and stay. */
+	private abandon(from: number): void {
+		const dropped = [...this.messageContent].filter(([index]) => index >= from).map(([, contentIndex]) => contentIndex).sort((a, b) => b - a);
+		for (const contentIndex of dropped) this.output.content.splice(contentIndex, 1);
+		for (const [index, intent] of this.messageIntents) {
+			if (index < from) continue;
+			const at = this.intents.indexOf(intent);
+			if (at >= 0) this.intents.splice(at, 1);
+		}
+		for (const index of [...this.contentIndexes.keys(), ...this.toolBlocks.keys(), ...this.partialJson.keys()]) {
+			if (index < from) continue;
+			this.contentIndexes.delete(index);
+			this.toolBlocks.delete(index);
+			this.partialJson.delete(index);
+		}
+		this.messageContent.clear();
+		this.messageIntents.clear();
+		this.output.stopReason = "pending";
+		this.unstreamedId = null;
+		// No event here: pi adds a message on every "start". The next event
+		// carries this same output object, already without the dropped blocks.
+		this.recovering = true;
+	}
+
+	/** A response that came without streaming, after an abandoned one: its
+	 *  `assistant` lines are the only copy, so they become the message. */
+	acceptsUnstreamed(id: string): boolean {
+		if (this.finished || this.streamedIds.has(id)) return false;
+		return this.unstreamedId === id || (this.recovering && this.unstreamedId === null);
+	}
+
+	/** Whether the rebuilt response so far holds tool calls. */
+	unstreamedHasTools(): boolean {
+		return this.unstreamedId !== null && this.messageIntents.size > 0;
 	}
 
 	private updateUsage(usage: CliUsage): void {
@@ -468,6 +535,8 @@ class ClaudeProcess implements LiveProcess {
 	private readonly recentLines: string[] = [];
 	private dumped = false;
 	private pendingError: string | undefined;
+	/** The next block index for a response rebuilt from `assistant` lines. */
+	private nextUnstreamedIndex = 0;
 	private contextWindow: number | undefined;
 	private contextProbe: ContextWindowProbe | undefined;
 
@@ -579,6 +648,12 @@ class ClaudeProcess implements LiveProcess {
 
 	/** Only authenticated MCP requests, never stdout intent alone, admit side effects. */
 	flushAdmissions(): void {
+		// A response rebuilt from `assistant` lines has no stop reason: the
+		// MCP call it made says it is complete.
+		if (!this.stopping && !this.turn.finished && this.turn.unstreamedHasTools() && this.bridge.getPendingToolCalls().length > 0) {
+			this.closeUnstreamed("tool_use");
+			return;
+		}
 		if (this.stopping || this.turn.finished || !this.sourceComplete) return;
 		const pending = this.bridge.getPendingToolCalls();
 		if (pending.length === 0) return;
@@ -622,6 +697,56 @@ class ClaudeProcess implements LiveProcess {
 		if (this.contextProbe?.handle(JSON.parse(line))) return;
 		const event = parseCliLine(line);
 		if (!event) return;
+		if (event.type === "assistantMessage") {
+			// Normally a copy of blocks already streamed. After an abandoned
+			// response it can be the only copy of its replacement.
+			if (this.turn.acceptsUnstreamed(event.id)) this.rebuildUnstreamed(event.id, event.blocks, event.stopReason);
+			return;
+		}
+		if (event.type === "resultSuccess") {
+			if (this.turn.finished) return;
+			if (this.turn.unstreamedId !== null) this.closeUnstreamed(this.turn.unstreamedHasTools() ? "tool_use" : "end_turn");
+			else if (this.turn.recovering) this.fail(ABANDONED_MESSAGE);
+			return;
+		}
+		this.handleEvent(event);
+	}
+
+	/** The response that came without streaming, as the stream events it would have had. */
+	private rebuildUnstreamed(id: string, blocks: UnstreamedBlock[], stopReason: string | null): void {
+		if (this.turn.unstreamedId === null) {
+			this.turn.unstreamedId = id;
+			this.handleEvent({ type: "messageStart", usage: {}, id });
+			this.nextUnstreamedIndex = 0;
+		}
+		for (const block of blocks) {
+			if (this.turn.finished || this.stopping) return;
+			const index = this.nextUnstreamedIndex++;
+			if (block.type === "text") {
+				this.handleEvent({ type: "blockStart", index, block: { type: "text" } });
+				this.handleEvent({ type: "textDelta", index, text: block.text });
+			} else if (block.type === "thinking") {
+				this.handleEvent({ type: "blockStart", index, block: { type: "thinking" } });
+				this.handleEvent({ type: "thinkingDelta", index, thinking: block.thinking });
+			} else {
+				this.handleEvent({ type: "blockStart", index, block: { type: "toolUse", id: block.id, name: block.name } });
+				this.handleEvent({ type: "toolInputDelta", index, partialJson: JSON.stringify(block.input ?? {}) });
+			}
+			this.handleEvent({ type: "blockStop", index });
+		}
+		if (stopReason) this.closeUnstreamed(stopReason);
+	}
+
+	/** Ends the rebuilt response: its lines carry no stop reason, so it comes
+	 *  from the MCP call it made, the turn's result, or a line that has one. */
+	private closeUnstreamed(stopReason: string): void {
+		if (this.turn.unstreamedId === null || this.turn.finished) return;
+		this.handleEvent({ type: "messageDelta", stopReason, usage: {} });
+		this.handleEvent({ type: "messageStop" });
+	}
+
+	private handleEvent(event: CliEvent): void {
+		if (this.stopping) return;
 		if (event.type === "rateLimits") {
 			// Bruk (2026-11-26): the subscription's limits, for the sidebar.
 			// Not part of the turn.

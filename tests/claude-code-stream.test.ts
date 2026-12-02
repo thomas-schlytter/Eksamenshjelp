@@ -947,8 +947,136 @@ test("parseCliLine ignores non-JSON, system, rate-limit and successful result li
 	assert.equal(parseCliLine("null"), null);
 	assert.equal(parseCliLine('{"type":"system","subtype":"init"}'), null);
 	assert.equal(parseCliLine('{"type":"rate_limit_event"}'), null);
-	assert.equal(parseCliLine('{"type":"result","is_error":false,"result":"hello there"}'), null);
+	assert.deepEqual(parseCliLine('{"type":"result","is_error":false,"result":"hello there"}'), { type: "resultSuccess" });
 	assert.equal(parseCliLine('{"type":"assistant","error":null,"message":{"content":[{"type":"text","text":"hello there"}]}}'), null);
+});
+
+// ─── Abandoned responses (CLI 2.1.333: `abandoned_blocks` on a message_stop the CLI writes itself) ───
+
+function abandonedStop(id: string, from: number): string {
+	return JSON.stringify({ type: "stream_event", event: { type: "message_stop" }, abandoned_blocks: { api_message_id: id, from_block_index: from } });
+}
+
+function assistantLine(id: string, content: object[], stopReason: string | null = null): string {
+	return JSON.stringify({ type: "assistant", message: { id, type: "message", role: "assistant", content, stop_reason: stopReason } });
+}
+
+const RESULT_OK = JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "" });
+
+/** The response the CLI gave up on: a stored thinking block, then a tool call cut off mid-stream. */
+function abandonedResponse(): string[] {
+	return [
+		streamEvent({ type: "message_start", message: { id: "msg_cut", usage: {} } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Check the product rule." } }),
+		assistantLine("msg_cut", [{ type: "thinking", thinking: "Check the product rule." }]),
+		streamEvent({ type: "content_block_stop", index: 0 }),
+		streamEvent({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_cut", name: "mcp__learnharness__read", input: {} } }),
+		abandonedStop("msg_cut", 1),
+	];
+}
+
+test("parseCliLine carries abandoned_blocks, message ids and assistant lines", () => {
+	assert.deepEqual(parseCliLine(abandonedStop("msg_cut", 1)), { type: "messageStop", abandonedFrom: 1 });
+	assert.deepEqual(parseCliLine(streamEvent({ type: "message_stop" })), { type: "messageStop" });
+	assert.deepEqual(parseCliLine(streamEvent({ type: "message_start", message: { id: "msg_a", usage: {} } })), { type: "messageStart", usage: {}, id: "msg_a" });
+	assert.deepEqual(parseCliLine(assistantLine("msg_a", [{ type: "text", text: "Hei" }, { type: "tool_use", id: "toolu_a", name: "mcp__learnharness__read", input: { path: "a" } }])), {
+		type: "assistantMessage",
+		id: "msg_a",
+		blocks: [{ type: "text", text: "Hei" }, { type: "toolUse", id: "toolu_a", name: "mcp__learnharness__read", input: { path: "a" } }],
+		stopReason: null,
+	});
+});
+
+test("an abandoned response followed by a streamed retry ends with the retry, not an error", async (t) => {
+	const { events, calls } = await runScenario(t, [
+		...abandonedResponse(),
+		streamEvent({ type: "message_start", message: { id: "msg_retry", usage: {} } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Nei, bruk produktregelen." } }),
+		assistantLine("msg_retry", [{ type: "text", text: "Nei, bruk produktregelen." }]),
+		streamEvent({ type: "content_block_stop", index: 0 }),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }),
+		streamEvent({ type: "message_stop" }),
+	]);
+
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done", `turn ended with ${done.type}`);
+	assert.equal(done.reason, "stop");
+	// The stored thinking stays; the cut-off tool call never becomes a call.
+	assert.deepEqual(done.message.content, [
+		{ type: "thinking", thinking: "Check the product rule." },
+		{ type: "text", text: "Nei, bruk produktregelen." },
+	]);
+	assert.ok(!events.some((event) => event.type === "toolcall_start" || event.type === "toolcall_end"));
+	await assertCleanedUp(getOnlyCall(calls));
+});
+
+test("text cut off by an abandoned response leaves the message before the retry repeats it", async (t) => {
+	const { events } = await runScenario(t, [
+		streamEvent({ type: "message_start", message: { id: "msg_cut", usage: {} } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Nei, det stem" } }),
+		abandonedStop("msg_cut", 0),
+		streamEvent({ type: "message_start", message: { id: "msg_retry", usage: {} } }),
+		streamEvent({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
+		streamEvent({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Nei, det stemmer ikke." } }),
+		streamEvent({ type: "content_block_stop", index: 0 }),
+		streamEvent({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: {} }),
+		streamEvent({ type: "message_stop" }),
+	]);
+
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done", `turn ended with ${done.type}`);
+	assert.deepEqual(done.message.content, [{ type: "text", text: "Nei, det stemmer ikke." }]);
+});
+
+test("an abandoned response replaced by the same request without streaming becomes the message", async (t) => {
+	const { events } = await runScenario(t, [
+		...abandonedResponse(),
+		assistantLine("msg_whole", [{ type: "text", text: "Nei, bruk produktregelen." }]),
+		RESULT_OK,
+	]);
+
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done", `turn ended with ${done.type}`);
+	assert.equal(done.reason, "stop");
+	assert.deepEqual(done.message.content, [
+		{ type: "thinking", thinking: "Check the product rule." },
+		{ type: "text", text: "Nei, bruk produktregelen." },
+	]);
+});
+
+test("a harness call in a response that came without streaming is admitted when it reaches the bridge", async (t) => {
+	const read: ToolUse = { id: "toolu_whole", name: "read", arguments: { path: "notes.md" } };
+	const { events } = await runScenario(t, [
+		...abandonedResponse(),
+		assistantLine("msg_whole", [{ type: "tool_use", id: read.id, name: `mcp__learnharness__${read.name}`, input: read.arguments }]),
+		callTool(read),
+		HOLD,
+	]);
+
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done", `turn ended with ${done.type}`);
+	assert.equal(done.reason, "toolUse");
+	assert.deepEqual(done.message.content.filter((block) => block.type === "toolCall"), [{ type: "toolCall", ...read }]);
+});
+
+test("an abandoned response with nothing in its place fails with a clear message instead of waiting", async (t) => {
+	const { events } = await runScenario(t, [...abandonedResponse(), RESULT_OK, HOLD]);
+
+	const last = getLastEvent(events);
+	assert.ok(last.type === "error");
+	assert.equal(last.error.errorMessage, "claude CLI stopped reading a reply and sent nothing in its place");
+});
+
+test("assistant lines that repeat streamed blocks are ignored", async (t) => {
+	const { events } = await runScenario(t, readFixtureLines("text.jsonl").flatMap((line) =>
+		line.includes('"message_stop"') ? [assistantLine("msg_other", [{ type: "text", text: "never shown" }]), line] : [line]));
+
+	const done = getLastEvent(events);
+	assert.ok(done.type === "done");
+	assert.deepEqual(done.message.content, [{ type: "text", text: "hello there" }]);
 });
 
 test("trailing toolResults matching a live process continue it: held calls answered, new assistant message streamed, no new spawn", async (t) => {
