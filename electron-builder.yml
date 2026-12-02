@@ -192,8 +192,12 @@ publish:
   # latest-mac.yml / latest.yml. Keep those file names stable.
   # REQUIRES THE REPO TO BE PUBLIC — the anonymous API cannot see a
   # private repo, and a token baked into the app would be a leak.
-  # desktop:dist passes no --publish flag, so builds never upload;
-  # publishing happens at release time (GH_TOKEN + --publish).
+  # desktop:dist passes no --publish flag, so builds never upload. The
+  # release workflow builds with --publish never too (02.12.2026: the
+  # publisher found its draft by listing releases, which no longer shows
+  # drafts, and split the assets over several drafts); this section still
+  # makes the builder write the latest*.yml feeds, and
+  # scripts/upload-draft-assets.ts uploads to the draft by id.
   - provider: github
     owner: thomas-schlytter
     repo: Eksamenshjelp

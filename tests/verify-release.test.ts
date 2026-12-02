@@ -314,7 +314,7 @@ describe("release gate — workflow wiring", () => {
 
 	it("can see drafts after ALL packaging jobs, only on real tag pushes", () => {
 		assert.ok(verify);
-		assert.equal(verify.needs, "package");
+		assert.deepEqual(verify.needs, ["draft", "package"]);
 		assert.equal(verify.if, "github.event_name == 'push'");
 		// GitHub's release-list API hides drafts from read-only tokens.
 		assert.deepEqual(verify.permissions, { contents: "write" });
@@ -322,7 +322,7 @@ describe("release gate — workflow wiring", () => {
 	});
 
 	it("exposes the elevated token only to the two API-reading steps", () => {
-		const readers = ["List every release, drafts included", "Download the three update feeds"];
+		const readers = ["Read the tag's draft by id", "Download the three update feeds"];
 		for (const step of verify.steps) {
 			if (readers.includes(step.name)) assert.equal(step.env?.GH_TOKEN, "${{ github.token }}");
 			else assert.equal(step.env?.GH_TOKEN, undefined, String(step.name ?? step.uses));
@@ -352,6 +352,14 @@ describe("release gate — workflow wiring", () => {
 		for (const step of verify.steps) {
 			assert.equal(step.run?.includes("create") ?? false, false, String(step.name));
 		}
+	});
+
+	it("reads the draft by the draft job's id, never by listing (lists hide drafts, 02.12.2026)", () => {
+		const read = verify.steps.find((step: any) => step.name === "Read the tag's draft by id");
+		assert.ok(read);
+		assert.equal(read.env?.RELEASE_ID, "${{ needs.draft.outputs.release_id }}");
+		assert.match(read.run, /releases\/\$RELEASE_ID"/);
+		assert.doesNotMatch(read.run, /releases\?per_page/);
 	});
 
 	it("download step fetches exactly the three update feeds from the selected draft", () => {

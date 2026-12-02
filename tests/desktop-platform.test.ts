@@ -231,7 +231,14 @@ describe("desktop release workflow", () => {
 
 	/** Execute the REAL action script with an in-memory GitHub API. */
 	const NOTES = "## Slik oppdaterer du\nLast ned v{{version}}/Eksamenshjelp-{{version}}-arm64.dmg";
-	async function prepareDraft(releases: Release[], updated: Record<string, unknown>[] = []) {
+	/** `releases` is what the REST list returns; `graphqlOnly` are drafts only
+	 *  GraphQL still shows (the REST list stopped returning drafts, 02.12.2026). */
+	async function prepareDraft(
+		releases: Release[],
+		updated: Record<string, unknown>[] = [],
+		graphqlOnly: Release[] = [],
+		outputs: Record<string, string> = {},
+	) {
 		const created: Record<string, unknown>[] = [];
 		const listReleases = () => {};
 		await runInNewContext(`(async () => { ${script} })()`, {
@@ -240,8 +247,16 @@ describe("desktop release workflow", () => {
 				return { readFileSync: (file: string) => { assert.equal(file, ".github/release-notes.md"); return NOTES; } };
 			},
 			context: { repo: { owner: "test-owner", repo: "test-repo" }, ref: "refs/tags/v0.3.0" },
-			core: { info() {} },
+			core: { info() {}, setOutput: (name: string, value: string) => { outputs[name] = value; } },
 			github: {
+				graphql: async (query: string, variables: unknown) => {
+					assert.match(query, /releases\(first: 100/);
+					assert.deepEqual(JSON.parse(JSON.stringify(variables)), { owner: "test-owner", repo: "test-repo" });
+					const nodes = [...releases, ...graphqlOnly].map((release) => ({
+						databaseId: release.id, tagName: release.tag_name, isDraft: release.draft,
+					}));
+					return { repository: { releases: { nodes } } };
+				},
 				paginate: async (method: unknown, options: unknown) => {
 					assert.equal(method, listReleases);
 					assert.deepEqual(JSON.parse(JSON.stringify(options)), {
@@ -317,6 +332,42 @@ describe("desktop release workflow", () => {
 		assert.deepEqual(updated, [{ owner: "test-owner", repo: "test-repo", release_id: 10, body: "## Slik oppdaterer du\nLast ned v0.3.0/Eksamenshjelp-0.3.0-arm64.dmg" }]);
 		// Match the publisher's support for legacy unprefixed tags too.
 		assert.deepEqual(await prepareDraft([{ id: 10, tag_name: "0.3.0", draft: true }]), []);
+	});
+
+	it("hands the draft's id to the packaging jobs, created or reused", async () => {
+		const createdOut: Record<string, string> = {};
+		await prepareDraft([], [], [], createdOut);
+		assert.deepEqual(createdOut, { release_id: "123" });
+		const reusedOut: Record<string, string> = {};
+		await prepareDraft([{ id: 10, tag_name: "v0.3.0", draft: true }], [], [], reusedOut);
+		assert.deepEqual(reusedOut, { release_id: "10" });
+	});
+
+	it("finds a draft the REST list hides (rerun), instead of making a second one", async () => {
+		const outputs: Record<string, string> = {};
+		assert.deepEqual(await prepareDraft([], [], [{ id: 77, tag_name: "v0.3.0", draft: true }], outputs), []);
+		assert.deepEqual(outputs, { release_id: "77" });
+		await assert.rejects(
+			prepareDraft([{ id: 10, tag_name: "v0.3.0", draft: true }], [], [{ id: 11, tag_name: "v0.3.0", draft: true }]),
+			/Multiple releases match/,
+		);
+	});
+
+	it("packaging never lets electron-builder publish, and uploads to the draft by id after the smoke tests", () => {
+		const builds = packaging.steps.filter(step => step.run?.includes("electron-builder"));
+		assert.equal(builds.length, 2);
+		for (const step of builds) {
+			assert.match(step.run ?? "", /--publish never/);
+			assert.doesNotMatch(step.run ?? "", /--publish (always|onTag|onTagOrDraft)/);
+			assert.equal(step.env?.GH_TOKEN, undefined, "the builder gets no token, so it cannot publish");
+		}
+		const upload = packaging.steps.find(step => step.run?.includes("upload-draft-assets.ts"));
+		assert.ok(upload);
+		assert.equal(upload.if, "github.event_name == 'push'");
+		assert.equal(upload.env?.RELEASE_ID, "${{ needs.draft.outputs.release_id }}");
+		assert.match(upload.run ?? "", /--platform "\$\{\{ matrix\.platform \}\}" --release "\$RELEASE_ID"/);
+		const lastSmoke = packaging.steps.findLastIndex(step => step.run?.includes("smoke-"));
+		assert.ok(packaging.steps.indexOf(upload) > lastSmoke);
 	});
 
 	it("refuses to modify an already-published release", async () => {

@@ -68,9 +68,15 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+    # The packaging jobs and the gate address the draft BY THIS ID. GitHub's
+    # REST release list stopped returning drafts (v0.8.0 and v0.8.1, 02.12.2026):
+    # every lookup by listing missed the draft, and electron-builder's
+    # publisher created a new one per upload, splitting the assets.
+    outputs:
+      release_id: ${{ steps.prepare.outputs.release_id }}
     steps:
       # This job succeeds without creating anything on manual rehearsals.
-      # Preparing once avoids the publisher's list-miss/create race between OS jobs.
+      # Preparing once, by id, avoids every list-miss/create race between OS jobs.
       # The release page is where 0.7.2 and every failed «Oppdater nå» lands:
       # it opens with «Slik oppdaterer du» (.github/release-notes.md).
       - uses: actions/checkout@v7
@@ -79,6 +85,7 @@ jobs:
           sparse-checkout: .github/release-notes.md
           sparse-checkout-cone-mode: false
       - name: Create or reuse the tag's draft
+        id: prepare
         if: github.event_name == 'push'
         uses: actions/github-script@v9
         with:
@@ -88,10 +95,26 @@ jobs:
             const tag = context.ref.replace(/^refs\/tags\//, "");
             const version = tag.slice(1);
             const body = fs.readFileSync(".github/release-notes.md", "utf8").replaceAll("{{version}}", version);
-            const releases = await github.paginate(github.rest.repos.listReleases, {
+            // REST lists may hide drafts; GraphQL still returns them. A rerun
+            // must find the draft an earlier run made, so both are read.
+            const listed = await github.paginate(github.rest.repos.listReleases, {
               owner, repo, per_page: 100,
             });
-            const matches = releases.filter(release =>
+            const {repository} = await github.graphql(`query($owner: String!, $repo: String!) {
+              repository(owner: $owner, name: $repo) {
+                releases(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
+                  nodes { databaseId tagName isDraft }
+                }
+              }
+            }`, {owner, repo});
+            const byId = new Map();
+            for (const release of listed) {
+              byId.set(release.id, {id: release.id, tag_name: release.tag_name, draft: release.draft});
+            }
+            for (const node of repository.releases.nodes) {
+              byId.set(node.databaseId, {id: node.databaseId, tag_name: node.tagName, draft: node.isDraft});
+            }
+            const matches = [...byId.values()].filter(release =>
               release.tag_name === tag || release.tag_name === version);
             if (matches.length > 1) {
               throw new Error(`Multiple releases match ${tag}; resolve them before uploading.`);
@@ -101,12 +124,14 @@ jobs:
                 throw new Error(`${tag} is already published; refusing to modify it.`);
               }
               await github.rest.repos.updateRelease({owner, repo, release_id: matches[0].id, body});
+              core.setOutput("release_id", String(matches[0].id));
               core.info(`Reusing draft ${matches[0].id} for ${tag}`);
               return;
             }
             const {data} = await github.rest.repos.createRelease({
               owner, repo, tag_name: tag, name: version, draft: true, body,
             });
+            core.setOutput("release_id", String(data.id));
             core.info(`Created draft ${data.id} for ${tag}`);
 
   package:
@@ -158,24 +183,17 @@ jobs:
       - run: node scripts/smoke-provider-runtime.mjs
       - run: node scripts/build-server.mjs
       - run: node scripts/smoke-server.mjs --electron
-      - name: Ad-hoc signed macOS release → draft
-        if: github.event_name == 'push' && runner.os == 'macOS'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder ${{ matrix.builder_args }} --publish always $MAC_UNSIGNED_ARGS
-      - name: Windows/Linux release → draft
-        if: github.event_name == 'push' && runner.os != 'macOS'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder ${{ matrix.builder_args }} --publish always
-      - name: Ad-hoc signed macOS rehearsal (no publish)
-        if: github.event_name == 'workflow_dispatch' && runner.os == 'macOS'
+      # electron-builder never publishes (02.12.2026): its publisher finds the
+      # draft by listing releases, which no longer shows drafts, so it made a
+      # new draft per upload. It still writes the latest*.yml feeds; the
+      # upload step below sends this platform's files to the draft by id.
+      - name: Ad-hoc signed macOS build
+        if: runner.os == 'macOS'
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npx electron-builder ${{ matrix.builder_args }} --publish never $MAC_UNSIGNED_ARGS
-      - name: Windows/Linux rehearsal (no publish)
-        if: github.event_name == 'workflow_dispatch' && runner.os != 'macOS'
+      - name: Windows/Linux build
+        if: runner.os != 'macOS'
         run: npx electron-builder ${{ matrix.builder_args }} --publish never
       - name: Initialize packaged providers offline (host and packaged Electron Node)
         run: |
@@ -224,6 +242,13 @@ jobs:
             dist/*.deb
             dist/*.blockmap
             dist/latest*.yml
+      # After every smoke test above: a broken build never reaches the draft.
+      - name: Upload this platform's files to the tag's draft
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.draft.outputs.release_id }}
+        run: npx tsx scripts/upload-draft-assets.ts --platform "${{ matrix.platform }}" --release "$RELEASE_ID" --dir dist
 
   # The last gate before a human publishes: after ALL three packaging jobs
   # have uploaded, fail the run unless the tag's single draft release holds
@@ -234,7 +259,7 @@ jobs:
   # so there is no draft to verify and the job stays skipped.
   verify:
     name: Verify draft release
-    needs: package
+    needs: [draft, package]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -253,12 +278,13 @@ jobs:
           node-version: "26"
           cache: npm
       - run: npm ci
-      - name: List every release, drafts included
+      - name: Read the tag's draft by id
         env:
           GH_TOKEN: ${{ github.token }}
-        # --slurp wraps the paginated pages into one JSON document
-        # ([[release,...],[release,...]]); the validator flattens it.
-        run: gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          RELEASE_ID: ${{ needs.draft.outputs.release_id }}
+        # By id, not by listing: the release list no longer shows drafts.
+        # Wrapped as a one-release list for the validator.
+        run: gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq '[.]' > "$RUNNER_TEMP/releases.json"
       - name: Select the tag's single draft
         # Machine JSON on stdout (release id + asset ids); warnings on stderr.
         run: npx tsx scripts/verify-release.ts select "$RUNNER_TEMP/releases.json" --tag "$GITHUB_REF_NAME" > "$RUNNER_TEMP/draft.json"
