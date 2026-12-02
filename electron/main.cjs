@@ -30,6 +30,7 @@ const { attachChatGPTChild, trustedSender, chatGPTControl } = require("./chatgpt
 const { mergePath, readLoginShellPath } = require("./shell-path.cjs");
 const { createSubscriptions, loadSubscriptionSDK } = require("./subscriptions.cjs");
 const { attachSubscriptionChild, subscriptionControl } = require("./subscription-ipc.cjs");
+const { createCanvas, attachCanvasChild } = require("./canvas.cjs");
 const { desktopAPIHeaders } = require("./desktop-api.cjs");
 const { openWebSubscriptionBrowser } = require("./web-subscription-browser.cjs");
 const { LATEST_RELEASE_API, readLatestRelease } = require("./release-check.cjs");
@@ -159,6 +160,9 @@ let chatgpt = null;
 let chatgptChild = null;
 let subscriptions = null;
 let subscriptionChild = null;
+// «Hent fra Canvas» without Claude in Chrome: the in-app Canvas login window.
+let canvas = null;
+let canvasChild = null;
 // Per-launch request capability, never OAuth tokens and never renderer state.
 let desktopAPISecret = null;
 let reopenWindow = null;
@@ -256,6 +260,7 @@ function startServer(port) {
 		serverProcess = child;
 		chatgptChild = attachChatGPTChild(child, chatgpt);
 		subscriptionChild = attachSubscriptionChild(child, subscriptions);
+		if (canvas) canvasChild = attachCanvasChild(child, canvas);
 		const fwd = (buf) => buf.toString().trimEnd().split("\n").forEach((l) => l && log(`server: ${l}`));
 		child.stdout.on("data", fwd);
 		child.stderr.on("data", fwd);
@@ -266,6 +271,8 @@ function startServer(port) {
 			chatgptChild = null;
 			subscriptionChild?.dispose();
 			subscriptionChild = null;
+			canvasChild?.dispose();
+			canvasChild = null;
 			chatgpt?.close();
 			subscriptions?.close();
 		});
@@ -756,6 +763,7 @@ async function main() {
 			},
 		});
 		await subscriptions.ready;
+		canvas = createCanvas({ log, documentsDir: () => app.getPath("documents") });
 		const shellPath = await loginShellPath;
 		if (shellPath) {
 			process.env.PATH = mergePath(shellPath, process.env.PATH);

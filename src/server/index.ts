@@ -102,3 +102,5 @@ export {
 } from "./data-import.ts";
 // Tommel opp/ned under svarene (tommel-runden, 02.12.2026).
 export * from "./answer-feedback-http.ts";
+// «Hent materiale» (personaliseringsrunden): POST/GET /api/course-material/fetch.
+export { courseMaterialFetchPost, courseMaterialFetchGet } from "./course-material/index.ts";

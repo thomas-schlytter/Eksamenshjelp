@@ -131,6 +131,8 @@ const FOCUS_SCAN_MS = 5_000;
 /** The material job's progress, polled this often. */
 const MATERIAL_POLL_MS = 1_500;
 const MATERIAL_URL = "/api/course-material/fetch";
+/** The material API answers only requests that carry this header (src/core/course-material.ts). */
+const MATERIAL_HEADER = { "x-learnharness-course-material": "1" } as const;
 /** «personal» joins SettingsSection in the settings agent's change; the
  *  double cast compiles both before and after. */
 const PERSONAL_SECTION = "personal" as string as SettingsSection;
@@ -715,7 +717,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 	useEffect(() => {
 		if (step !== "material" || materialMissing !== null) return;
 		let alive = true;
-		void fetch(`${MATERIAL_URL}?id=`, { cache: "no-store" })
+		void fetch(`${MATERIAL_URL}?id=`, { cache: "no-store", headers: MATERIAL_HEADER })
 			.then((res) => { if (alive) setMaterialMissing(materialEndpointMissing(res.status, res.headers.get("content-type"))); })
 			.catch(() => { /* unknown: keep the buttons; a start reports the problem */ });
 		return () => { alive = false; };
@@ -726,7 +728,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 		let wait: ReturnType<typeof setTimeout> | null = null;
 		const tick = async () => {
 			try {
-				const res = await fetch(`${MATERIAL_URL}?id=${encodeURIComponent(jobId)}`, { cache: "no-store" });
+				const res = await fetch(`${MATERIAL_URL}?id=${encodeURIComponent(jobId)}`, { cache: "no-store", headers: MATERIAL_HEADER });
 				const read = readMaterialJob(await res.json().catch(() => null));
 				if (!alive) return;
 				if (read) {
@@ -945,7 +947,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 						onStart={async (source) => {
 							const res = await fetch(MATERIAL_URL, {
 								method: "POST",
-								headers: { "content-type": "application/json" },
+								headers: { "content-type": "application/json", ...MATERIAL_HEADER },
 								body: JSON.stringify({ source, courses: courses.map((c) => c.code) }),
 							}).catch(() => null);
 							if (!res) return "Fikk ikke kontakt med appen. Prøv igjen.";
