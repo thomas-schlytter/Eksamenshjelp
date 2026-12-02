@@ -325,14 +325,15 @@ describe("/chat/new: ?fag= drafts an underchat", () => {
 		assert.equal((await page({ mode: "practice" })).props.mode, "practice");
 	});
 
-	it("the draft names the underchat and its fag; the free eksamensøkt draft is unchanged", () => {
+	it("the draft names the underchat and its fag; the free eksamensøkt draft keeps its description", () => {
 		const sub = renderToStaticMarkup(<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} course={{ code: "TTK4100" }} />);
-		assert.ok(sub.includes("Ny underchat"));
+		assert.ok(sub.includes("La oss starte en ny chat og komme et steg nærmere målet!"));
 		assert.ok(sub.includes("En egen chat i TTK4100, ved siden av fag-chatten."));
 		assert.ok(sub.includes("Hva vil du jobbe med?"));
 		assert.match(sub, /href="\/fag\/TTK4100"/);
 		const free = renderToStaticMarkup(<DraftShell busy={false} text="" onChange={() => {}} onSend={() => {}} mode="exam" />);
-		assert.ok(free.includes("Ny eksamensøkt"));
+		assert.ok(free.includes("La oss starte en ny chat og komme et steg nærmere målet!"));
+		assert.ok(free.includes("Si hvilken eksamen det gjelder"));
 		assert.ok(free.includes("Hvilken eksamen forbereder du deg til?"));
 	});
 

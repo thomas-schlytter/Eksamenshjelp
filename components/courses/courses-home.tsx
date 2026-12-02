@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRightIcon, CalendarIcon, PlusIcon, XIcon } from "lucide-react";
@@ -8,6 +8,7 @@ import { ADD_COURSE_EVENT } from "@/components/sidebar";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { asDailyQuote, greetingTitle, NEW_CHAT_INVITATION, pickListQuote, quoteCaption, readyLine, type DailyQuote } from "@/src/core";
 import { LegacyImportHint } from "@/components/import/legacy-import-hint";
 import { AddCourse } from "./add-course";
 import { CourseSelectChip } from "./course-chip";
@@ -112,9 +113,9 @@ export function CoursesOverview({ courses, error, adding, onToggleAdd, onRetry, 
 	);
 	if (courses !== null && courses.length === 0) {
 		return (
-			<section className="flex min-h-full flex-col justify-center py-10 text-center" data-testid="courses-empty">
+			<section className="py-4 text-center" data-testid="courses-empty">
 				{failure}
-				<h1 className="font-title text-3xl tracking-tight text-balance">Hvilket fag skal du ha eksamen i?</h1>
+				<h2 className="font-title text-3xl tracking-tight text-balance">Hvilket fag skal du ha eksamen i?</h2>
 				<p className="mx-auto mt-3 max-w-lg font-ui text-base text-muted-foreground text-pretty">
 					Skriv fagkoden eller navnet. Eksamenshjelp henter emnesiden fra NTNU og hjelper deg å lage en plan fram mot eksamen.
 				</p>
@@ -127,7 +128,7 @@ export function CoursesOverview({ courses, error, adding, onToggleAdd, onRetry, 
 	return (
 		<section data-testid="courses-overview">
 			<div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-				<h1 className="font-title text-2xl tracking-tight">Mine fag</h1>
+				<h2 className="font-title text-2xl tracking-tight">Mine fag</h2>
 				<Button
 					variant={adding ? "outline" : "default"}
 					onClick={onToggleAdd}
@@ -152,13 +153,92 @@ export function CoursesOverview({ courses, error, adding, onToggleAdd, onRetry, 
 	);
 }
 
+/** The local hour, re-read every minute; null on the server and in the
+ *  hydration pass (the server's clock is not the learner's). */
+const subscribeMinute = (onChange: () => void) => {
+	const timer = setInterval(onChange, 60_000);
+	return () => clearInterval(timer);
+};
+const localHour = () => new Date().getHours();
+const noHour = () => null;
+
 /**
- * HOME («Mine fag», `/`): the student's fag as cards, «Legg til fag», and
- * the start box for a free session at the bottom. The knowledge map that
- * used to live here is at /kart.
+ * «God ettermiddag, Thomas» and «Klar for dagen? …», pure. Before the
+ * client knows the hour (`hour` null) the title holds «Hei, Thomas»
+ * invisibly: the same line, so nothing jumps when the real one lands.
  */
-export function CoursesHome({ initialConfigured, initialCourses, initialAdding = false }: {
+export function HomeGreetingView({ hour, name, courses }: {
+	hour: number | null;
+	name?: string;
+	courses: readonly CourseSummary[] | null;
+}) {
+	return (
+		<header data-testid="home-greeting">
+			<h1 className={cn("font-title text-[clamp(1.875rem,5vw,2.75rem)] leading-[1.1] text-balance transition-opacity duration-300", hour === null && "opacity-0")}>
+				{hour === null ? (name ? `Hei, ${name}` : "Hei") : greetingTitle(hour, name)}
+			</h1>
+			<p className="mt-3 font-ui text-[17px] text-muted-foreground text-pretty">{readyLine(courses)}</p>
+		</header>
+	);
+}
+
+/** Dagens sitat: a card with the gold stripe. `null` = still fetching (a
+ *  quiet placeholder with the card's footprint, never an error). */
+export function DailyQuoteView({ quote }: { quote: DailyQuote | null }) {
+	return (
+		<figure
+			data-testid="daily-quote"
+			aria-busy={quote === null}
+			className="mt-6 grid grid-cols-[4px_1fr] gap-[18px] rounded-lg border bg-card px-[22px] py-5"
+		>
+			<span aria-hidden="true" className="rounded-[2px] bg-gold" />
+			{quote ? (
+				<div>
+					<blockquote className="font-title text-[19px] leading-[1.45] font-normal! tracking-normal! text-pretty">«{quote.text}»</blockquote>
+					<figcaption className="mt-2 font-ui text-[13px] text-muted-foreground">{quoteCaption(quote)}</figcaption>
+				</div>
+			) : (
+				<div aria-hidden="true" className="animate-pulse py-1">
+					<div className="h-4 w-4/5 rounded-sm bg-muted" />
+					<div className="mt-2.5 h-4 w-3/5 rounded-sm bg-muted" />
+					<div className="mt-4 h-3 w-28 rounded-sm bg-muted" />
+				</div>
+			)}
+		</figure>
+	);
+}
+
+/** Fetch today's quote once. Any failure shows a list quote picked here:
+ *  Hjem never shows an error for the quote. */
+function useDailyQuote(): DailyQuote | null {
+	const [quote, setQuote] = useState<DailyQuote | null>(null);
+	useEffect(() => {
+		let live = true;
+		const fallback = () => pickListQuote(Math.random());
+		fetch("/api/daily-quote")
+			.then((res) => (res.ok ? res.json() : null))
+			.then((body: unknown) => {
+				if (live) setQuote(asDailyQuote(body) ?? fallback());
+			})
+			.catch(() => {
+				if (live) setQuote(fallback());
+			});
+		return () => {
+			live = false;
+		};
+	}, []);
+	return quote;
+}
+
+/**
+ * HOME («Mine fag», `/`): the greeting and dagens sitat, the student's fag
+ * as cards, «Legg til fag», and the start box for a free session at the
+ * bottom. The knowledge map that used to live here is at /kart.
+ */
+export function CoursesHome({ initialConfigured, initialCourses, initialAdding = false, name }: {
 	initialConfigured: boolean;
+	/** «Om deg»: the name in the greeting. */
+	name?: string;
 	/** Arrive with «Legg til fag» open (the sidebar's link). */
 	initialAdding?: boolean;
 	/** Server-read list when available: the first frame is already right. */
@@ -169,6 +249,8 @@ export function CoursesHome({ initialConfigured, initialCourses, initialAdding =
 	usePageTabCycle(root);
 	const launcher = useSessionLauncher(initialConfigured);
 	const { courses, error, reload } = useCourseSummaries(initialCourses);
+	const hour = useSyncExternalStore(subscribeMinute, localHour, noHour);
+	const quote = useDailyQuote();
 	const [adding, setAdding] = useState(initialAdding);
 	const scroller = useRef<HTMLDivElement>(null);
 	// The sidebar's «Legg til fag» while home is already showing.
@@ -191,23 +273,28 @@ export function CoursesHome({ initialConfigured, initialCourses, initialAdding =
 				<span className="font-ui text-sm font-medium text-muted-foreground">Hjem</span>
 			</TopBar>
 			<div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto">
-				<div className="mx-auto h-full w-full max-w-5xl px-4 py-8 sm:px-6">
-					<CoursesOverview
-						courses={courses}
-						error={error}
-						adding={adding}
-						onToggleAdd={() => setAdding((v) => !v)}
-						onRetry={() => void reload()}
-						importHint={empty ? <LegacyImportHint /> : undefined}
-						addPanel={
-							<AddCourse
-								hero={empty}
-								// First run and «Legg til fag» both land in the field.
-								autoFocus={adding || empty}
-								onAdded={(course) => router.push(fagHref(course.code))}
-							/>
-						}
-					/>
+				<div className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6">
+					{/* The greeting and dagens sitat first, «Mine fag» under them. */}
+					<HomeGreetingView hour={hour} name={name} courses={courses} />
+					<DailyQuoteView quote={quote} />
+					<div className="mt-10">
+						<CoursesOverview
+							courses={courses}
+							error={error}
+							adding={adding}
+							onToggleAdd={() => setAdding((v) => !v)}
+							onRetry={() => void reload()}
+							importHint={empty ? <LegacyImportHint /> : undefined}
+							addPanel={
+								<AddCourse
+									hero={empty}
+									// First run and «Legg til fag» both land in the field.
+									autoFocus={adding || empty}
+									onAdded={(course) => router.push(fagHref(course.code))}
+								/>
+							}
+						/>
+					</div>
 				</div>
 			</div>
 			{/* The free-session start box: docked under the scroll area (never
@@ -217,7 +304,8 @@ export function CoursesHome({ initialConfigured, initialCourses, initialAdding =
 					<StartBox
 						launcher={launcher}
 						tourId="home-composer"
-						placeholder="Hva vil du lære?"
+						label={NEW_CHAT_INVITATION}
+						placeholder="Hva vil du jobbe med i dag?"
 						ownsFieldCycle={false}
 						// No fag: a loose økt («Uten fag»). A fag picked in the chip:
 						// an underchat of that fag (fase 2).

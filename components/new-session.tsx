@@ -15,7 +15,7 @@ import { ComposerActions, NodePickerControl } from "@/components/composer-action
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
 import { CourseLinkChip } from "@/components/courses/course-chip";
-import type { ChatCourseLink, GraphSnapshot } from "@/src/core";
+import { NEW_CHAT_INVITATION, type ChatCourseLink, type GraphSnapshot } from "@/src/core";
 
 /** The draft's pick set (owner round 10): the SAME shape the home pick
  *  bar lifts — resolved nodes as the learner SAW them at pick time. */
@@ -182,7 +182,9 @@ export function DraftShell({
 						<Conversation className="h-full min-w-0 flex-1" initial="instant">
 							<ConversationContent className="min-h-full gap-0 p-0">
 								<ConversationEmptyState
-									title={course ? "Ny underchat" : mode === "practice" ? "Ny øvingsøkt" : mode === "exam" ? "Ny eksamensøkt" : "Ny økt"}
+									// One invitation for every draft (personaliseringsrunden);
+									// the description under it still names the kind.
+									title={NEW_CHAT_INVITATION}
 									description={
 										course
 											? `En egen chat i ${course.code}, ved siden av fag-chatten. Skriv hva du vil jobbe med.`
