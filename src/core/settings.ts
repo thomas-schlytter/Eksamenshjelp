@@ -363,8 +363,17 @@ export interface GeneralSettings {
 }
 
 /** The innføring's one fact: finished (or skipped) on this machine. */
+/** The innføring the learner must have seen. Raise it when a new
+ *  innføring should open once for everyone, also those who finished an
+ *  older one; their courses, økter and settings stay as they are.
+ *  2 = the split-screen innføring with «Om deg» (02.12.2026). */
+export const ONBOARDING_VERSION = 2;
+
 export interface OnboardingSettings {
 	done?: boolean;
+	/** The ONBOARDING_VERSION the learner finished or skipped. Absent =
+	 *  the first innføring (before 02.12.2026). */
+	version?: number;
 }
 
 /** One app-wide dictation preference, shared by every composer. */
@@ -503,10 +512,9 @@ export interface UserSettings {
 	dictation?: DictationSettings;
 	/** Explicit app-wide opt-in; absent/invalid is off, including older records. */
 	claudeCode?: { enabled?: boolean };
-	/** The first-run innføring (components/onboarding): `done` once the
-	 *  learner finished or skipped it. Absent = not yet (older records too;
-	 *  the client also skips it for anyone who already has courses and a
-	 *  connection). */
+	/** The first-run innføring (components/onboarding): `done` and the
+	 *  `version` the learner finished or skipped. It opens again, once,
+	 *  while `version` is below ONBOARDING_VERSION. */
 	onboarding?: OnboardingSettings;
 	/** «Om deg» (personalisering-runden, 02.12.2026): name, personality
 	 *  and studies (src/core/personal.ts). Absent = nothing known, persona
@@ -898,9 +906,11 @@ export function sanitizeUserSettings(raw: unknown): UserSettings | null {
 	}
 	if (r.onboarding !== undefined) {
 		const raw = r.onboarding;
-		out.onboarding = raw !== null && typeof raw === "object" && !Array.isArray(raw)
-			&& typeof (raw as Record<string, unknown>).done === "boolean"
-			? { done: (raw as { done: boolean }).done } : {};
+		const rec = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+		out.onboarding = {
+			...(typeof rec.done === "boolean" ? { done: rec.done } : {}),
+			...(Number.isSafeInteger(rec.version) && (rec.version as number) > 0 ? { version: rec.version as number } : {}),
+		};
 	}
 	if (r.personal !== undefined) {
 		const raw = r.personal;

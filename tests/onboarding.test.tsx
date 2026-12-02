@@ -101,18 +101,22 @@ describe("the steps", () => {
 });
 
 describe("onboardingDecision", () => {
-	it("opens for a new learner, stays shut once done, and retires itself for a set-up app", () => {
-		assert.equal(onboardingDecision({ done: false, courseCount: 0, connected: false }), "show");
-		assert.equal(onboardingDecision({ done: false, courseCount: 2, connected: false }), "show", "courses but no AI");
-		assert.equal(onboardingDecision({ done: false, courseCount: 0, connected: true }), "show", "AI but no courses");
-		assert.equal(onboardingDecision({ done: false, courseCount: 1, connected: true }), "mark-done");
-		assert.equal(onboardingDecision({ done: true, courseCount: 0, connected: false }), "none");
+	it("opens once for everyone who has not finished this innføring, older ones included", () => {
+		assert.equal(onboardingDecision({ done: false, version: undefined, current: 2 }), "show", "new learner");
+		assert.equal(onboardingDecision({ done: true, version: undefined, current: 2 }), "show", "finished the first innføring");
+		assert.equal(onboardingDecision({ done: true, version: 1, current: 2 }), "show");
+		assert.equal(onboardingDecision({ done: true, version: 2, current: 2 }), "none");
+		assert.equal(onboardingDecision({ done: true, version: 3, current: 2 }), "none", "a newer app wrote it");
+		assert.equal(onboardingDecision({ done: false, version: 2, current: 2 }), "show");
 	});
 });
 
 describe("settings.json onboarding", () => {
 	it("keeps a boolean done, drops anything else, and is absent on older records", () => {
 		assert.deepEqual(sanitizeUserSettings({ version: 1, onboarding: { done: true } })?.onboarding, { done: true });
+		assert.deepEqual(sanitizeUserSettings({ version: 1, onboarding: { done: true, version: 2 } })?.onboarding, { done: true, version: 2 });
+		assert.deepEqual(sanitizeUserSettings({ version: 1, onboarding: { done: true, version: "2" } })?.onboarding, { done: true });
+		assert.deepEqual(sanitizeUserSettings({ version: 1, onboarding: { done: true, version: 0 } })?.onboarding, { done: true });
 		assert.deepEqual(sanitizeUserSettings({ version: 1, onboarding: { done: "yes" } })?.onboarding, {});
 		assert.deepEqual(sanitizeUserSettings({ version: 1, onboarding: null })?.onboarding, {});
 		assert.equal(sanitizeUserSettings({ version: 1 })?.onboarding, undefined);

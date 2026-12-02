@@ -113,13 +113,21 @@ export function parseClaudeCodeSettingsBody(body: unknown): SettingsBodyResult<{
 	return { ok: true, settings: { enabled: raw.enabled } };
 }
 
-/** onboarding: { done?: boolean } — the innføring finished or skipped. */
+/** onboarding: { done?: boolean, version?: number } — the innføring
+ *  finished or skipped, and which one (ONBOARDING_VERSION). */
 export function parseOnboardingSettingsBody(body: unknown): SettingsBodyResult<OnboardingSettings> {
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
-	if (raw.done === undefined) return { ok: true, settings: {} };
-	if (typeof raw.done !== "boolean") return { ok: false, error: "done must be a boolean" };
-	return { ok: true, settings: { done: raw.done } };
+	const settings: OnboardingSettings = {};
+	if (raw.done !== undefined) {
+		if (typeof raw.done !== "boolean") return { ok: false, error: "done must be a boolean" };
+		settings.done = raw.done;
+	}
+	if (raw.version !== undefined) {
+		if (!Number.isSafeInteger(raw.version) || (raw.version as number) < 1) return { ok: false, error: "version must be a positive integer" };
+		settings.version = raw.version as number;
+	}
+	return { ok: true, settings };
 }
 
 /** personal («Om deg»): { name?, persona?, customPersona?, field?, level?,

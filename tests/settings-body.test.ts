@@ -256,6 +256,9 @@ describe("parseOnboardingSettingsBody (innføringen)", () => {
 	it("done is a boolean; an empty section is not done; anything else is a 400", () => {
 		assert.deepEqual(SETTINGS_SECTIONS.onboarding({ done: true }), { ok: true, settings: { done: true } });
 		assert.deepEqual(SETTINGS_SECTIONS.onboarding({}), { ok: true, settings: {} });
+		assert.deepEqual(SETTINGS_SECTIONS.onboarding({ done: true, version: 2 }), { ok: true, settings: { done: true, version: 2 } });
+		assert.equal(SETTINGS_SECTIONS.onboarding({ done: true, version: 0 }).ok, false);
+		assert.equal(SETTINGS_SECTIONS.onboarding({ done: true, version: 1.5 }).ok, false);
 		assert.equal(SETTINGS_SECTIONS.onboarding({ done: "yes" }).ok, false);
 		assert.equal(SETTINGS_SECTIONS.onboarding(null).ok, false);
 	});

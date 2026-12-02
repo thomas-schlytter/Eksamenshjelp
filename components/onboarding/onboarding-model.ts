@@ -54,13 +54,12 @@ export function prevStep(step: OnboardingStep): OnboardingStep {
 	return ONBOARDING_STEPS[Math.max(ONBOARDING_STEPS.indexOf(step) - 1, 0)]!;
 }
 
-/** At first start: show it, or not. Someone who already has courses and
- *  a connection set the app up before the innføring existed: it does not
- *  open by itself, and is marked done so it never does later. */
-export function onboardingDecision(input: { done: boolean; courseCount: number; connected: boolean }): "show" | "mark-done" | "none" {
-	if (input.done) return "none";
-	if (input.courseCount > 0 && input.connected) return "mark-done";
-	return "show";
+/** At start: show it, or not. It opens once for everyone who has not
+ *  finished or skipped this innføring (ONBOARDING_VERSION), also those who
+ *  finished an older one or set the app up before it existed (Thomas,
+ *  02.12.2026: «samme onboarding» for all). Nothing is reset. */
+export function onboardingDecision(input: { done: boolean; version: number | undefined; current: number }): "show" | "none" {
+	return input.done && (input.version ?? 1) >= input.current ? "none" : "show";
 }
 
 /** «God morgen» … «God kveld», by the local hour (the Hjem miniature). */

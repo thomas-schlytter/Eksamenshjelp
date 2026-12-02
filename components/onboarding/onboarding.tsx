@@ -16,10 +16,10 @@
  * Every answer is saved at once: the `personal` section (PUT
  * /api/settings/personal, whole section), the style through the
  * appearance section (the theme flips in the app right away). It opens by
- * itself at first start (settings.json onboarding.done unset, and not
- * someone who already has courses and a connection), and from the help
- * centre (OPEN_ONBOARDING_EVENT). Finishing or skipping writes
- * onboarding.done. The host also scans the fagmappe when the window gets
+ * itself at start until this innføring is finished or skipped
+ * (settings.json onboarding.done with onboarding.version at
+ * ONBOARDING_VERSION; an older innføring counts as not seen), and from the
+ * help centre (OPEN_ONBOARDING_EVENT). Finishing or skipping writes both. The host also scans the fagmappe when the window gets
  * focus (src/server/course-folders.ts).
  */
 
@@ -66,6 +66,7 @@ import {
 	CUSTOM_PERSONA_MAX,
 	FINISH_YEARS,
 	NAME_MAX,
+	ONBOARDING_VERSION,
 	PERSONAS,
 	STUDY_FIELDS,
 	STUDY_LEVELS,
@@ -142,7 +143,7 @@ async function markOnboardingDone(): Promise<void> {
 		const res = await fetch("/api/settings/onboarding", {
 			method: "PUT",
 			headers: { "content-type": "application/json" },
-			body: JSON.stringify({ done: true }),
+			body: JSON.stringify({ done: true, version: ONBOARDING_VERSION }),
 		});
 		if (res.ok) notifySettingsSaved("onboarding");
 	} catch {
@@ -182,15 +183,12 @@ export function OnboardingHost() {
 			try {
 				const body = (await fetch("/api/settings", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))) as { settings: UserSettings | null } | null;
 				if (!body) return;
-				const courses = await courseApi.list().catch(() => null);
-				if (courses === null) return;
 				const decision = onboardingDecision({
 					done: body.settings?.onboarding?.done === true,
-					courseCount: courses.length,
-					connected: aiConnection(catalog).connected,
+					version: body.settings?.onboarding?.version,
+					current: ONBOARDING_VERSION,
 				});
 				if (decision === "show") setOpen(true);
-				else if (decision === "mark-done") void markOnboardingDone();
 			} catch {
 				/* no innføring this time; the app works without it */
 			}
