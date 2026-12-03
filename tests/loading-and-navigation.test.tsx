@@ -82,7 +82,9 @@ describe("the loading.tsx skeletons", () => {
 			assert.equal(root.getAttribute("aria-busy"), "true");
 			assert.equal(document.querySelector('[role="status"]')!.textContent, labels[i]);
 			assert.ok(document.querySelector(".lh-drag"), "the window-drag band is there while loading");
-			assert.ok(document.querySelector('[aria-label="Åpne sidemenyen"]'), "the sidebar toggle is there");
+			// The icon rail (2026-12-03) opens the sidebar; the bar keeps the
+			// traffic lights' gutter where the hamburger was.
+			assert.ok(document.querySelector('[data-testid="sidebar-gutter"]'), "the lights' gutter is there");
 		});
 	});
 

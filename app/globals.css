@@ -637,8 +637,12 @@ body {
                        clickable non-natives only)
    - .lh-lights-gutter  the sidebar LH band's traffic-light gutter: lights
                        end at x≈68, the wordmark starts at 80px (5rem)
-   - .lh-closed-toggle  same gutter for the sidebar toggle when the sidebar
-                       is closed — the lights are static, the toggle moves
+   - .lh-closed-toggle  the page header's gutter while the sidebar is the
+                       icon rail (components/sidebar.tsx, SidebarToggle):
+                       the lights are wider than the rail, so the header
+                       keeps the rest of the gutter
+   - .lh-rail-band   the rail's top band: on macOS the lights' drag area,
+                       so its logo moves below it
    ───────────────────────────────────────────────────────────────────────── */
 .lh-electron .lh-drag {
 	-webkit-app-region: drag;
@@ -671,8 +675,18 @@ body {
 .lh-electron[data-lh-platform="darwin"] .lh-lights-gutter {
 	padding-left: calc(92px / var(--lh-zoom));
 }
+/* The icon rail (2026-12-03): the page starts after the 3.5rem (w-14)
+   rail, so the header's gutter is the lights' 92px less the rail. The
+   header's first element lands where the old hamburger sat, at every
+   zoom (the rail scales with the zoom, the lights do not). */
 .lh-electron[data-lh-platform="darwin"] .lh-closed-toggle {
-	margin-left: calc(92px / var(--lh-zoom));
+	margin-left: calc(92px / var(--lh-zoom) - 3.5rem);
+}
+/* The rail's band stays the page top bar's height (h-15) and holds no
+   icons: the logo sits right below it. */
+.lh-electron[data-lh-platform="darwin"] .lh-rail-band {
+	height: auto;
+	padding-top: 3.75rem;
 }
 
 /* Windows/Linux Window Controls Overlay: Chromium publishes the usable
@@ -774,9 +788,9 @@ body {
 	}
 }
 
-/* While the sidebar is docked (components/sidebar.tsx, 2026-11-26) the
-   closed toggle's slot is zero wide, and its traffic-light gutter goes
-   with it. Specificity above the .lh-closed-toggle rule above. */
+/* While the full sidebar is docked (components/sidebar.tsx, 2026-11-26)
+   the page starts past the lights, so the header's traffic-light gutter
+   goes. Specificity above the .lh-closed-toggle rule above. */
 .lh-electron[data-lh-platform="darwin"] [data-sidebar-docked] .lh-closed-toggle {
 	margin-left: 0;
 }
