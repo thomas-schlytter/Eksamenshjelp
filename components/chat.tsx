@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { cn } from "@/lib/utils";
 import { useChatSession } from "@/components/session";
 import { visibleQueuedSteers } from "@/components/session-core";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -62,10 +64,10 @@ import { MermaidOverlay, SessionMermaidContext } from "@/components/session-over
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
 import { ArrowRightIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
-import { QuestionDock } from "@/components/question-dock";
+import { QuestionDock, type DockControls } from "@/components/question-dock";
 import { SessionFind } from "@/components/session-find";
 import { SessionMessageNavigation } from "@/components/session-navigation";
-import { PracticeDock } from "@/components/practice-dock";
+import { PracticeDock, type PracticeDraft } from "@/components/practice-dock";
 import { ThinkingCard, type PracticeThinkingData } from "@/components/practice-cards";
 import { GraphContextCard, type GraphContextData } from "@/components/graph-context-card";
 import { CourseContextCard } from "@/components/course-context-card";
@@ -1522,6 +1524,94 @@ export function Chat({
 		sendWithHoldRef.current(p, carried.trim());
 	}, [pendingKey, busy, compacting]);
 
+	/* ── SPLIT SCREEN (owner 03.12.2026) ──
+	 * The question or practice problem can stand in the right half of the
+	 * session area while the transcript scrolls freely in the left half.
+	 * A remembered mode (localStorage): every next question lands in the
+	 * panel until the learner takes it back. Without a task the chat has
+	 * the full width; without room (< SPLIT_MIN_W) the task stays in the
+	 * dock and the mode waits for a wider window. */
+	const [splitPref, setSplitPrefState] = useState(false);
+	useEffect(() => {
+		try {
+			setSplitPrefState(localStorage.getItem(SPLIT_STORAGE_KEY) === "1");
+		} catch {}
+	}, []);
+	const setSplitPref = useCallback((on: boolean) => {
+		setSplitPrefState(on);
+		try {
+			localStorage.setItem(SPLIT_STORAGE_KEY, on ? "1" : "0");
+		} catch {}
+	}, []);
+	const [splitRoom, setSplitRoom] = useState(false);
+	// The live session-area node (a callback ref, so a remounted node is
+	// observed too; a once-only effect kept watching a stale one).
+	const [sessionArea, setSessionArea] = useState<HTMLDivElement | null>(null);
+	const sessionAreaRef = useCallback((el: HTMLDivElement | null) => {
+		sessionFindScopeRef.current = el;
+		setSessionArea(el);
+	}, []);
+	useIsoLayoutEffect(() => {
+		if (!sessionArea) return;
+		const measure = () => setSplitRoom(sessionArea.getBoundingClientRect().width >= SPLIT_MIN_W);
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(sessionArea);
+		return () => ro.disconnect();
+	}, [sessionArea]);
+	const splitTask = !!pending || !!activeProblem;
+	const split = splitPref && splitRoom && splitTask;
+	const [splitTarget, setSplitTarget] = useState<HTMLElement | null>(null);
+	// The practice trace across a dock ↔ panel move (the form remounts).
+	const practiceDraftsRef = useRef(new Map<string, PracticeDraft>());
+
+	// The drag (owner 03.12.2026): press the label row's grip and move; past
+	// a few pixels the session area shows its two halves and the target half
+	// lights up. Dropped on the right half from the dock → split; dropped on
+	// the left half from the panel → back to the dock. Anything else, or Esc,
+	// cancels. Pointer events, so it works the same in Electron and Chrome.
+	const [drag, setDrag] = useState<{ from: "dock" | "panel"; over: SplitSide | null; x: number; y: number } | null>(null);
+	const startSplitDrag = useCallback(
+		(e: React.PointerEvent<HTMLElement>, from: "dock" | "panel") => {
+			const area = sessionFindScopeRef.current;
+			if (!area) return;
+			const x0 = e.clientX;
+			const y0 = e.clientY;
+			let active = false;
+			let over: SplitSide | null = null;
+			const onMove = (ev: PointerEvent) => {
+				if (!active && Math.hypot(ev.clientX - x0, ev.clientY - y0) < SPLIT_DRAG_START_PX) return;
+				active = true;
+				ev.preventDefault();
+				over = splitDropSide(ev.clientX, ev.clientY, area.getBoundingClientRect());
+				setDrag({ from, over, x: ev.clientX, y: ev.clientY });
+			};
+			const end = (drop: boolean) => {
+				window.removeEventListener("pointermove", onMove);
+				window.removeEventListener("pointerup", onUp);
+				window.removeEventListener("pointercancel", onCancel);
+				window.removeEventListener("keydown", onKey, true);
+				setDrag(null);
+				if (!drop || !active) return;
+				if (from === "dock" && over === "right") setSplitPref(true);
+				if (from === "panel" && over === "left") setSplitPref(false);
+			};
+			const onUp = () => end(true);
+			const onCancel = () => end(false);
+			const onKey = (ev: KeyboardEvent) => {
+				if (ev.key !== "Escape") return;
+				ev.preventDefault();
+				ev.stopPropagation();
+				end(false);
+			};
+			window.addEventListener("pointermove", onMove);
+			window.addEventListener("pointerup", onUp);
+			window.addEventListener("pointercancel", onCancel);
+			window.addEventListener("keydown", onKey, true);
+		},
+		[setSplitPref],
+	);
+
 	return (
 		<ChatActionsContext.Provider
 			value={{
@@ -1675,7 +1765,7 @@ export function Chat({
 				</TopBar>
 
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
-				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
+				<div ref={sessionAreaRef} className="relative flex min-h-0 flex-1">
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
 					<SessionMessageNavigation />
 					<ConversationContent className="min-h-full gap-0 p-0">
@@ -2003,6 +2093,14 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
+					split={split}
+					splitTarget={splitTarget}
+					onToggleSplit={split ? () => setSplitPref(false) : splitRoom ? () => setSplitPref(true) : undefined}
+					onGripPointerDown={splitRoom ? (e) => startSplitDrag(e, split ? "panel" : "dock") : undefined}
+					practiceDraft={activeProblem ? practiceDraftsRef.current.get(activeProblem.toolCallId) : undefined}
+					onSavePracticeDraft={(d) => {
+						if (activeProblem) practiceDraftsRef.current.set(activeProblem.toolCallId, d);
+					}}
 					pending={pending}
 					initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
 					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
@@ -2084,6 +2182,20 @@ export function Chat({
 					figureSvg={questionFigureSvg(pending?.input, pending?.toolCallId, nativeMessages, jobs)}
 				/>
 				</Conversation>
+				{/* The split-screen panel (owner 03.12.2026): the right half of
+				    the session area, full height under the top bar. The task card
+				    is portaled in by the DockOverlay; the panel scrolls on its own
+				    and lifts the card's height cap. */}
+				{split && (
+					<aside
+						ref={setSplitTarget}
+						data-testid="split-panel"
+						aria-label="Oppgaven"
+						className="w-1/2 shrink-0 overflow-y-auto border-l border-border bg-background px-4 pt-4 pb-6"
+						style={{ "--dock-max-h": "none" } as React.CSSProperties}
+					/>
+				)}
+				{drag && drag.over !== null && <SplitDropZones from={drag.from} over={drag.over} />}
 
 				{/* The session-scoped focuses (chrome-melt wave, 2026-09-19): mounted
 				    INSIDE the session area — absolute inset-0 siblings of the scroller,
@@ -2322,6 +2434,51 @@ export function shouldStampGeometryMute(nextH: number, prevH: number, pending: b
 	return pending && nextH > prevH + 1;
 }
 
+/** Split screen (owner 03.12.2026): the session area must be at least this
+ *  wide for the right-half panel; narrower, the task stays in the dock. */
+const SPLIT_MIN_W = 900;
+const SPLIT_STORAGE_KEY = "lh:question-split";
+/** A press on the grip becomes a drag only after this much movement, so a
+ *  plain click on the label row stays a click. */
+const SPLIT_DRAG_START_PX = 6;
+export type SplitSide = "left" | "right";
+
+/** Which half of the session area the pointer is over, or null outside
+ *  it. Pure for tests. */
+export function splitDropSide(x: number, y: number, rect: { left: number; top: number; width: number; height: number }): SplitSide | null {
+	if (x < rect.left || x > rect.left + rect.width || y < rect.top || y > rect.top + rect.height) return null;
+	return x >= rect.left + rect.width / 2 ? "right" : "left";
+}
+
+/** The drag's two halves: the target half lights up with what a drop does. */
+function SplitDropZones({ from, over }: { from: "dock" | "panel"; over: SplitSide }) {
+	const target: SplitSide = from === "dock" ? "right" : "left";
+	const hot = over === target;
+	return (
+		<div data-testid="split-drop-zones" className="pointer-events-none absolute inset-0 z-40 flex gap-3 p-3">
+			{(["left", "right"] as const).map((side) => (
+				<div
+					key={side}
+					className={cn(
+						"flex flex-1 items-center justify-center rounded-2xl border-2 border-dashed transition-colors",
+						side === target
+							? hot
+								? "border-primary bg-primary/10"
+								: "border-primary/40 bg-background/40"
+							: "border-transparent",
+					)}
+				>
+					{side === target && (
+						<span className="rounded-md bg-card px-3 py-1.5 font-ui text-sm text-foreground shadow-sm">
+							{from === "dock" ? "Slipp her: oppgaven i høyre halvdel" : "Slipp her: oppgaven tilbake nederst"}
+						</span>
+					)}
+				</div>
+			))}
+		</div>
+	);
+}
+
 function DockOverlay({
 	pending,
 	initialQuestionDraft,
@@ -2355,7 +2512,26 @@ function DockOverlay({
 	dictationCancel,
 	setupCta,
 	queuedSteers,
+	split,
+	splitTarget,
+	onToggleSplit,
+	onGripPointerDown,
+	practiceDraft,
+	onSavePracticeDraft,
 }: {
+	/** SPLIT SCREEN (owner 03.12.2026): the question or practice problem
+	 *  stands in the right-half panel (`splitTarget`, portaled), always
+	 *  open; the dock keeps only the stats row (and the composer while the
+	 *  question is parked). The fold machine sleeps while split. */
+	split: boolean;
+	splitTarget: HTMLElement | null;
+	/** «Del skjerm» / «Til bunnen»; absent when the window has no room. */
+	onToggleSplit?: () => void;
+	/** The label row's drag grip (the page owns the drag and its drop zones). */
+	onGripPointerDown?: (e: React.PointerEvent<HTMLElement>) => void;
+	/** The practice problem's half-written trace across a dock ↔ panel move. */
+	practiceDraft?: PracticeDraft;
+	onSavePracticeDraft: (draft: PracticeDraft) => void;
 	pending: ReturnType<typeof pendingQuestionOf>;
 	initialQuestionDraft?: QuestionFormDraft;
 	onSaveQuestionDraft: (draft: QuestionFormDraft) => void;
@@ -2444,6 +2620,9 @@ function DockOverlay({
 	// revealed, the normal collapse machine rules apply untouched.
 	const [revealed, setRevealed] = useState(false);
 	const revealPending = requiresReveal && !revealed;
+	// What the learner sees (split screen, 03.12.2026): in the panel the
+	// card is always open, except a teach check still behind its invitation.
+	const shown = split ? !revealPending : expanded;
 
 	const pendingId = pending?.key ?? null;
 
@@ -2517,7 +2696,7 @@ function DockOverlay({
 	// states): a pending question OR an active practice problem — either
 	// replaces the composer and owns the band. A PARKED question (fase 4)
 	// does not: the composer is back, so it behaves like the composer.
-	const docked = (!!pending && !parked) || !!practice;
+	const docked = !split && ((!!pending && !parked) || !!practice);
 	const pendingRef = useRef(docked);
 	pendingRef.current = docked;
 	const requiresRevealRef = useRef(requiresReveal);
@@ -2533,7 +2712,9 @@ function DockOverlay({
 	// Parking does NOT change the mode (fase 4): the key below remounts the
 	// content, and the parked question's form must survive. The morph still
 	// fires — the state key's docked term flips (dockStateKey).
-	const mode = pending
+	const mode = split
+		? "split"
+		: pending
 		? `question:${pending.key}`
 		: practice
 			? `practice:${practice.toolCallId}`
@@ -2682,6 +2863,22 @@ function DockOverlay({
 	// Explicit close («Lukk», owner 03.12.2026): folds the open question or
 	// problem to its bar where the learner is. Scrolling no longer folds a
 	// hand-opened one, so this is the way to put it away.
+	// Back from the panel («Til bunnen», the drag, or the window narrowing):
+	// the card arrives OPEN in the dock, as if opened by hand, so the
+	// learner's next scroll does not fold it away. Decided during render
+	// like the arrivals above.
+	const splitRef = useRef(split);
+	const prevSplitRef = useRef(split);
+	if (prevSplitRef.current !== split) {
+		const left = prevSplitRef.current && !split;
+		prevSplitRef.current = split;
+		if (left && arrivalKey && !revealPending) {
+			openedByHandRef.current = arrivalKey;
+			closedByHandRef.current = null;
+			setExpanded(true);
+		}
+	}
+	splitRef.current = split;
 	const closeByHand = () => {
 		openedByHandRef.current = null;
 		closedByHandRef.current = arrivalKeyRef.current;
@@ -2703,7 +2900,7 @@ function DockOverlay({
 	// a focused button activates natively) — this listener claims only
 	// the dead case: plain focus with Enter doing nothing.
 	useEffect(() => {
-		if (!pending || expanded || parked) return; // parked: Enter is the message's
+		if (!pending || shown || parked) return; // parked: Enter is the message's
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key !== "Enter" || e.altKey) return;
 			if (e.shiftKey && !e.metaKey && !e.ctrlKey) return;
@@ -2723,13 +2920,13 @@ function DockOverlay({
 		};
 		document.addEventListener("keydown", onKeyDown);
 		return () => document.removeEventListener("keydown", onKeyDown);
-	}, [pending, expanded, parked]);
+	}, [pending, shown, parked]);
 
 	useEffect(() => {
 		const el = scrollRef.current;
 		if (!el) return;
 		const onScroll = () => {
-			if (!pendingRef.current) return;
+			if (!pendingRef.current || splitRef.current) return;
 			// Resize mute (owner, resize round): a geometry change re-clamps
 			// scrollTop and the browser emits the clamp as a scroll event —
 			// reading the transient position folded the box to the bar for a
@@ -2842,6 +3039,73 @@ function DockOverlay({
 		prevRef.current = { key: stateKey, height: h };
 	});
 
+	// The label row's controls: in the dock «Lukk» + «Del skjerm», in the
+	// panel «Til bunnen» (owner 03.12.2026). The grip only where a split fits.
+	const dockControls: DockControls = { onCollapse: closeByHand, split: false, onToggleSplit, onGripPointerDown };
+	const panelControls: DockControls = { split: true, onToggleSplit, onGripPointerDown };
+	// The reading-thinking field (owner 2026-10-03): mounted while a
+	// teach-phase check waits — the same cue that collapses it. It claims
+	// dictated speech until the learner reveals the check (the dock
+	// reclaims then). Rides the check answer on submit. Above the card,
+	// in the dock or in the split panel.
+	const readingField = pending && requiresReveal && !parked && (
+		<ReadingThinkingField
+			value={readingThinking}
+			revision={readingThinkingRevision}
+			onChange={onReadingThinking}
+			onEscape={dictationCancel}
+			onOpen={
+				!shown
+					? () => {
+							void finishDictation().then(() => {
+								expandAndRevealRef.current();
+							});
+						}
+					: undefined
+			}
+			claim={revealPending}
+		/>
+	);
+	// The question or practice card, the same in the dock and the panel.
+	const taskCard = (controls: DockControls) =>
+		pending ? (
+			<QuestionDock
+				toolName={pending.tool as "quiz" | "probe" | "ask_user_question" | "explain" | "recall"}
+				toolCallId={pending.toolCallId}
+				input={pending.input as never}
+				expanded={shown}
+				reveal={revealPending}
+				phase={phase}
+				onExpand={expandAndReveal}
+				controls={controls}
+				onSubmit={onSubmitAnswer}
+				onSkip={onSkipQuestion}
+				onHold={onHoldQuestion}
+				parked={parked}
+				onUnpark={onUnpark}
+				figureSvg={figureSvg}
+				initialDraft={initialQuestionDraft}
+				onSaveDraft={onSaveQuestionDraft}
+				onEscape={dictationCancel}
+				dictationClaim={!revealPending}
+				compactionRunning={compactionRunning}
+				turnSettling={turnSettling}
+			/>
+		) : practice ? (
+			<PracticeDock
+				problemCallId={practice.toolCallId}
+				input={practice.input as { statement: string; hints?: unknown }}
+				expanded={shown}
+				onExpand={openWhereHeIs}
+				controls={controls}
+				initialDraft={practiceDraft}
+				onSaveDraft={onSavePracticeDraft}
+				onSubmit={onSubmitThinking}
+				onEscape={dictationCancel}
+				compactionRunning={compactionRunning}
+			/>
+		) : null;
+
 	return (
 		<div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ right: sbInset }}>
 			<div className="h-24 bg-gradient-to-t from-background via-background/85 to-transparent" />
@@ -2859,25 +3123,8 @@ function DockOverlay({
 					    teach-phase check waits — the same cue that collapses it. It
 					    claims dictated speech until the learner reveals the check
 					    (the dock reclaims then). Rides the check answer on submit. */}
-					{pending && requiresReveal && !parked && (
-						<ReadingThinkingField
-							value={readingThinking}
-							revision={readingThinkingRevision}
-							onChange={onReadingThinking}
-							onEscape={dictationCancel}
-							onOpen={
-								!expanded
-									? () => {
-											void finishDictation().then(() => {
-												expandAndRevealRef.current();
-											});
-										}
-									: undefined
-							}
-							claim={revealPending}
-						/>
-					)}
-					<div ref={shellRef} className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
+					{!split && readingField}
+					<div ref={shellRef} className={cn("pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg", split && !parked && "hidden")}>
 						{/* Include descendant margins (notably practice thinking's
 						    bottom margin) in the natural content measurement. */}
 						<div
@@ -2885,44 +3132,17 @@ function DockOverlay({
 							key={mode}
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
-							{pending ? (
+							{split ? (
+								// The card is in the panel; parked, the composer is back here.
+								parked && composer
+							) : pending ? (
 								<>
-								<QuestionDock
-									toolName={pending.tool as "quiz" | "probe" | "ask_user_question" | "explain" | "recall"}
-									toolCallId={pending.toolCallId}
-									input={pending.input as never}
-									expanded={expanded}
-									reveal={revealPending}
-									phase={phase}
-									onExpand={expandAndReveal}
-									onCollapse={closeByHand}
-									onSubmit={onSubmitAnswer}
-									onSkip={onSkipQuestion}
-									onHold={onHoldQuestion}
-									parked={parked}
-									onUnpark={onUnpark}
-									figureSvg={figureSvg}
-									initialDraft={initialQuestionDraft}
-									onSaveDraft={onSaveQuestionDraft}
-									onEscape={dictationCancel}
-									dictationClaim={!revealPending}
-									compactionRunning={compactionRunning}
-									turnSettling={turnSettling}
-								/>
+								{taskCard(dockControls)}
 								{/* Parked (fase 4): the composer returns under the slim row. */}
 								{parked && composer}
 								</>
 							) : practice ? (
-								<PracticeDock
-									problemCallId={practice.toolCallId}
-									input={practice.input as { statement: string; hints?: unknown }}
-									expanded={expanded}
-									onExpand={openWhereHeIs}
-									onCollapse={closeByHand}
-									onSubmit={onSubmitThinking}
-									onEscape={dictationCancel}
-									compactionRunning={compactionRunning}
-								/>
+								taskCard(dockControls)
 							) : (
 								composer
 							)}
@@ -2965,7 +3185,17 @@ function DockOverlay({
 				    the flank; below MARGIN_MIN_W it FADES (never pops away — no
 				    mid-question unmount), and widening past the floor fades it
 				    back in. */}
-				{pending && plan && (
+				{/* The split-screen panel's content (owner 03.12.2026): portaled
+				    into the page's right half, always open, scrolling there. */}
+				{split && splitTarget &&
+					createPortal(
+						<div data-testid="split-task" className="mx-auto flex w-full max-w-[46rem] flex-col">
+							{readingField}
+							<div className="overflow-hidden rounded-2xl border bg-card shadow-sm">{taskCard(panelControls)}</div>
+						</div>,
+						splitTarget,
+					)}
+				{pending && plan && !split && (
 					<Hint label="Åpne hele planen" side="bottom">
 <button
 						type="button"

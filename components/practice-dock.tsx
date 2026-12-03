@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRightIcon, GripVerticalIcon } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
 import { HintStepper } from "@/components/hint-stepper";
@@ -10,7 +10,7 @@ import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { PathInput } from "@/components/path-input";
 import { MathPreview } from "@/components/learner-text";
-import { DockCloseButton } from "@/components/question-dock";
+import { DockControlButtons, dockHandleProps, type DockControls } from "@/components/question-dock";
 import { cn } from "@/lib/utils";
 
 /**
@@ -42,8 +42,13 @@ export interface PracticeDockProps {
 	/** Collapse state, owned by the DockOverlay. */
 	expanded: boolean;
 	onExpand: () => void;
-	/** «Lukk» (owner 03.12.2026): fold the open problem to its bar. */
-	onCollapse?: () => void;
+	/** The label row's controls (owner 03.12.2026): «Lukk», «Del skjerm» /
+	 *  «Til bunnen» and the drag grip. */
+	controls?: DockControls;
+	/** The half-written trace survives a move between the dock and the
+	 *  split panel (a remount): restored from here, saved on every change. */
+	initialDraft?: PracticeDraft;
+	onSaveDraft?: (draft: PracticeDraft) => void;
 	/** text — POST {type:"thinking"} (one lane; the register is read from
 	 *  the text). `hintsOpened`: how many hidden hints are open so far. */
 	onSubmit: (text: string, hintsOpened?: number) => void;
@@ -56,16 +61,26 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ problemCallId, input, expanded, onExpand, onCollapse, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
-	const [thinking, setThinking] = useState("");
+export interface PracticeDraft {
+	thinking: string;
+	hintsRevealed: number;
+}
+
+export function PracticeDock({ problemCallId, input, expanded, onExpand, controls, initialDraft, onSaveDraft, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
+	const [thinking, setThinking] = useState(initialDraft?.thinking ?? "");
 	// The problem's hidden hints (fase 4): opened only by the learner; the
 	// count so far rides every submission on this problem.
 	const hints = useMemo(() => normalizeHints(input.hints), [input.hints]);
-	const [hintsRevealed, setHintsRevealed] = useState(0);
+	const [hintsRevealed, setHintsRevealed] = useState(() => Math.min(hints.length, initialDraft?.hintsRevealed ?? 0));
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
 	// the tail, never a stale closure.
-	const thinkingRef = useRef("");
+	const thinkingRef = useRef(initialDraft?.thinking ?? "");
+	const saveDraftRef = useRef(onSaveDraft);
+	saveDraftRef.current = onSaveDraft;
+	useEffect(() => {
+		saveDraftRef.current?.({ thinking, hintsRevealed });
+	}, [thinking, hintsRevealed]);
 
 	useDictationTarget(
 		useCallback(
@@ -118,9 +133,10 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onColla
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
 			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 flex items-center gap-2">
+				<div {...dockHandleProps(controls)} className={cn("mb-1 flex items-center gap-2", controls?.onGripPointerDown && "-ml-2 cursor-grab touch-none select-none active:cursor-grabbing")}>
+					{controls?.onGripPointerDown && <GripVerticalIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />}
 					<div className="min-w-0 flex-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Oppgave</div>
-					{onCollapse && <DockCloseButton testId="practice-collapse" onClick={onCollapse} />}
+					{controls && <DockControlButtons controls={controls} testPrefix="practice" />}
 				</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>

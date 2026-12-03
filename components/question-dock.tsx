@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownIcon, ChevronDownIcon, ChevronRightIcon, MessageCircleQuestionIcon, PlayIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronDownIcon, ChevronRightIcon, GripVerticalIcon, MessageCircleQuestionIcon, PanelBottomIcon, PanelRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -101,9 +101,9 @@ export interface QuestionDockProps {
 	parked?: boolean;
 	/** «Tilbake til spørsmålet»: leave the parked state without sending. */
 	onUnpark?: () => void;
-	/** «Lukk» (owner 03.12.2026): fold the open question to its bar where
-	 *  the learner is. Scrolling no longer folds one he opened himself. */
-	onCollapse?: () => void;
+	/** The label row's controls (owner 03.12.2026): «Lukk», «Del skjerm» /
+	 *  «Til bunnen» and the drag grip. Absent = a bare label row. */
+	controls?: DockControls;
 	/** The question's figure (fase 4): the svg the teacher drew into the
 	 *  call, or the one its `figure` id points at (core questionFigureSvg),
 	 *  shown inside the task. Null/absent = no figure. */
@@ -144,7 +144,7 @@ export function QuestionDock({
 	expanded,
 	reveal = false,
 	onExpand,
-	onCollapse,
+	controls,
 	onSubmit,
 	onSkip,
 	onHold,
@@ -215,6 +215,11 @@ export function QuestionDock({
 			    here; the form's own pair takes them over once it is open. */}
 			{!expanded && !parked && reveal && (onHold || onSkip) && (
 				<div data-testid="question-collapsed-actions" className="flex flex-wrap items-center justify-end gap-1 border-t border-border/60 px-2 py-1">
+					{controls?.split && controls.onToggleSplit && (
+						<span className="mr-auto">
+							<DockControlButtons controls={{ split: true, onToggleSplit: controls.onToggleSplit }} testPrefix="question-collapsed" />
+						</span>
+					)}
 					{turnSettling && onSkip && (
 						<span role="status" className="mr-auto pl-2 text-xs text-muted-foreground">Et øyeblikk…</span>
 					)}
@@ -266,7 +271,7 @@ export function QuestionDock({
 					active={visible}
 					parked={parked}
 					figureSvg={figureSvg}
-					onCollapse={onCollapse}
+					controls={controls}
 					onSubmit={onSubmit}
 					onSkip={onSkip}
 					onHold={onHold}
@@ -361,22 +366,64 @@ export function QuestionDockBar({
 	);
 }
 
-/** «Lukk» (owner 03.12.2026): the quiet way to fold an open question or
- *  practice problem back to its bar, without leaving the place in the
- *  transcript. Shared by the question and practice docks. */
-export function DockCloseButton({ onClick, testId }: { onClick: () => void; testId: string }) {
+/** The label row's controls (owner 03.12.2026), shared by the question
+ *  and practice docks: «Lukk» folds the open card to its bar, «Del skjerm»
+ *  moves it to the right half of the screen and «Til bunnen» back, and
+ *  the grip makes the whole label row a drag handle (the page owns the
+ *  drag; a press on a button never starts one). */
+export interface DockControls {
+	onCollapse?: () => void;
+	/** The card stands in the split-screen panel. «Lukk» is not offered there. */
+	split?: boolean;
+	onToggleSplit?: () => void;
+	onGripPointerDown?: (e: React.PointerEvent<HTMLElement>) => void;
+}
+
+/** The label row as drag handle: pointer-down outside its buttons. */
+export function dockHandleProps(controls: DockControls | undefined): { onPointerDown?: (e: React.PointerEvent<HTMLElement>) => void; "data-dock-grip"?: string } {
+	const start = controls?.onGripPointerDown;
+	if (!start) return {};
+	return {
+		"data-dock-grip": "",
+		onPointerDown: (e) => {
+			if (e.button !== 0 || (e.target as HTMLElement).closest("button, a, input, textarea")) return;
+			// No text selection sweeping the page while the card is dragged.
+			e.preventDefault();
+			start(e);
+		},
+	};
+}
+
+export function DockControlButtons({ controls, testPrefix }: { controls: DockControls; testPrefix: string }) {
 	return (
-		<Button
-			type="button"
-			variant="ghost"
-			data-testid={testId}
-			title="Lukk oppgaven. Linjen nederst åpner den igjen."
-			onClick={onClick}
-			className="-my-1 -mr-2 h-7 shrink-0 gap-1 rounded-md px-2 text-xs font-normal text-muted-foreground"
-		>
-			Lukk
-			<ChevronDownIcon aria-hidden className="size-3.5" />
-		</Button>
+		<>
+			{controls.onToggleSplit && (
+				<Button
+					type="button"
+					variant="ghost"
+					data-testid={`${testPrefix}-split-toggle`}
+					title={controls.split ? "Legg oppgaven tilbake nederst i chatten" : "Vis oppgaven i høyre halvdel, så du kan scrolle i chatten ved siden av"}
+					onClick={controls.onToggleSplit}
+					className="-my-1 h-7 shrink-0 gap-1 rounded-md px-2 text-xs font-normal text-muted-foreground"
+				>
+					{controls.split ? <PanelBottomIcon aria-hidden className="size-3.5" /> : <PanelRightIcon aria-hidden className="size-3.5" />}
+					{controls.split ? "Til bunnen" : "Del skjerm"}
+				</Button>
+			)}
+			{controls.onCollapse && !controls.split && (
+				<Button
+					type="button"
+					variant="ghost"
+					data-testid={`${testPrefix}-collapse`}
+					title="Lukk oppgaven. Linjen nederst åpner den igjen."
+					onClick={controls.onCollapse}
+					className="-my-1 -mr-2 h-7 shrink-0 gap-1 rounded-md px-2 text-xs font-normal text-muted-foreground"
+				>
+					Lukk
+					<ChevronDownIcon aria-hidden className="size-3.5" />
+				</Button>
+			)}
+		</>
 	);
 }
 
@@ -415,7 +462,7 @@ function QuestionDockForm({
 	active,
 	parked = false,
 	figureSvg,
-	onCollapse,
+	controls,
 	onSubmit,
 	onSkip,
 	onHold,
@@ -558,6 +605,23 @@ function QuestionDockForm({
 	// The nudge: a submit attempt with the explanation still owed moves the
 	// learner INTO the field and turns the hint into the instruction.
 	const [explainNudge, setExplainNudge] = useState(false);
+
+	/* THE DRAFT FOLLOWS THE FORM (owner 03.12.2026, split screen): moving
+	 * the question between the dock and the split panel remounts the form,
+	 * so every change is snapshotted, not only the submit. The store is the
+	 * session's in-memory draft map (forgotten when the question resolves). */
+	const saveDraftRef = useRef(onSaveDraft);
+	saveDraftRef.current = onSaveDraft;
+	useEffect(() => {
+		saveDraftRef.current?.({
+			selection: { ...sel, selected: new Set(sel.selected) },
+			thinking,
+			other,
+			text,
+			confidenceIndex: confIdx,
+			hintsRevealed,
+		});
+	}, [sel, thinking, other, text, confIdx, hintsRevealed]);
 
 	/** A pick, by pointer or keyboard. Single-select graded choice hands
 	 *  focus straight to the explanation field: it is the next thing owed,
@@ -795,7 +859,8 @@ function QuestionDockForm({
 			    Capped by the measured column (--dock-max-h; the old fixed 55dvh cut
 			    long questions short — owner round, 2026-10-05). */}
 			<div data-dock-scroll-area="" data-session-find-root="" className="max-h-[var(--dock-max-h,55dvh)] overflow-y-auto px-4 pt-3">
-				<div className="mb-1 flex items-center gap-2">
+				<div {...dockHandleProps(controls)} className={cn("mb-1 flex items-center gap-2", controls?.onGripPointerDown && "-ml-2 cursor-grab touch-none select-none active:cursor-grabbing")}>
+					{controls?.onGripPointerDown && <GripVerticalIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />}
 					<div className="min-w-0 flex-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 						{toolName === "probe"
 							? "Kartlegging"
@@ -808,7 +873,7 @@ function QuestionDockForm({
 									: "Spørsmål"}
 						{qd.mode === "multi-select" && " · velg alle som passer"}
 					</div>
-					{onCollapse && <DockCloseButton testId="question-collapse" onClick={onCollapse} />}
+					{controls && <DockControlButtons controls={controls} testPrefix="question" />}
 				</div>
 				{/* The figure sits BESIDE the task (right, ≤ 45 %) when the dock
 				    is wide enough, above it when narrow (owner, 2026-11). */}

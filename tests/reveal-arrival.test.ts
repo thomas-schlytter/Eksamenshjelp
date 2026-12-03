@@ -4,6 +4,7 @@ import {
 	assistantVisibleText,
 	foldsOnScroll,
 	reopensAtBottom,
+	splitDropSide,
 	holdsReserve,
 	isPersistedMessageId,
 	practiceArrivalExpanded,
@@ -215,5 +216,20 @@ describe("reopensAtBottom — «Lukk» stays closed (03.12.2026)", () => {
 	it("never re-opens an unrevealed teach check or a view that only landed there", () => {
 		assert.equal(reopensAtBottom({ left: false, needsReveal: true, closedByHand: false }), false);
 		assert.equal(reopensAtBottom({ left: true, needsReveal: false, closedByHand: false }), false);
+	});
+});
+describe("splitDropSide — where the dragged card would land (03.12.2026)", () => {
+	const area = { left: 100, top: 50, width: 1000, height: 800 };
+	it("the right half of the session area is the panel's side", () => {
+		assert.equal(splitDropSide(700, 400, area), "right");
+		assert.equal(splitDropSide(600, 400, area), "right");
+	});
+	it("the left half is the dock's side", () => {
+		assert.equal(splitDropSide(599, 400, area), "left");
+		assert.equal(splitDropSide(100, 50, area), "left");
+	});
+	it("outside the session area (the sidebar, the top bar) is no drop", () => {
+		assert.equal(splitDropSide(50, 400, area), null);
+		assert.equal(splitDropSide(700, 20, area), null);
 	});
 });
