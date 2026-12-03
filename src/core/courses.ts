@@ -1,7 +1,8 @@
 /**
  * COURSES ("fag") — the exam-focused layer's contract and pure logic.
  *
- * A course is one NTNU subject (or a manually entered one) with its exam
+ * A course is one subject at the learner's school (or a manually entered
+ * one) with its exam
  * facts, the learner's own sources, a topic list with a traffic-light
  * status per topic, and the checked-off exam-plan items. Everything here
  * is pure and browser-safe (no node builtins, no IO): the types every
@@ -9,6 +10,8 @@
  * topic fallback and the model-facing course-context text. Persistence is
  * src/store/courses.ts; the HTTP surface is src/server/courses.ts.
  */
+
+import { schoolById } from "./schools.ts";
 
 // ─── Types (the cross-agent contract; shapes are fixed) ──────────────────────
 
@@ -27,14 +30,16 @@ export interface CourseTopic {
 	/** ISO timestamp of the last status change. */
 	updatedAt?: string;
 }
-export type CourseSourceKind = "ntnu" | "file" | "folder" | "link" | "note";
+/** "ntnu" = NTNU's course page (fetched by the app's own NTNU reader);
+ *  "coursepage" = another school's course page (read by the AI). */
+export type CourseSourceKind = "ntnu" | "coursepage" | "file" | "folder" | "link" | "note";
 export interface CourseSource {
 	id: string;
 	kind: CourseSourceKind;
 	title: string;
 	/** file/folder: absolute path on this machine. */
 	path?: string;
-	/** ntnu/link. */
+	/** ntnu/coursepage/link. */
 	url?: string;
 	/** note: pasted text. */
 	text?: string;
@@ -82,8 +87,11 @@ export interface Course {
 	/** "TTK4100" — upper case, [A-ZÆØÅ0-9-]{2,12}. */
 	code: string;
 	name: string;
-	/** true = entered manually (not found at NTNU). */
+	/** true = entered manually (not found at the school). */
 	custom: boolean;
+	/** The school (DBH institusjonskode, src/core/schools.ts). Absent =
+	 *  NTNU: every course from before flere skoler (03.12.2026) is NTNU's. */
+	school?: string;
 	credits?: string;
 	level?: string;
 	url?: string;
@@ -103,9 +111,13 @@ export interface Course {
 	createdAt: string;
 	updatedAt: string;
 	ntnuFetchedAt?: string;
+	/** When the AI last read another school's course page (ISO). */
+	pageReadAt?: string;
 	/** Who set exam.date: "self" = the learner overrode it, and a refresh
-	 *  from NTNU must leave it alone. Absent on courses without a date. */
-	examDateSetBy?: "ntnu" | "self";
+	 *  must leave it alone; "ntnu" = NTNU's own data; "page" = the AI read
+	 *  it off the school's course page (the learner should check it).
+	 *  Absent on courses without a date. */
+	examDateSetBy?: "ntnu" | "page" | "self";
 }
 export interface CourseSummary {
 	code: string;
@@ -122,6 +134,8 @@ export interface CourseSearchHit {
 	name: string;
 	examDates: string[];
 	location?: string;
+	/** Credits, from DBH (other schools than NTNU). */
+	credits?: string;
 }
 /** Which course link a session has (ChatRecord.course, ChatSummary, ChatListItem). */
 export interface ChatCourseLink {
@@ -196,12 +210,31 @@ export const MAX_MINUTES_PER_DAY = 600;
 export const MAX_COURSE_TOPICS = 40;
 export const MAX_NOTE_CHARS = 20_000;
 
-/** "ttk4100 " → "TTK4100"; null when it is not a course code. */
+/** "ttk4100 " → "TTK4100", "gra 6035" → "GRA6035"; null when it is not a
+ *  course code. The one space allowed is the one BI writes between letters
+ *  and digits («GRA 6035»): any other space is no code. */
 export function normalizeCourseCode(raw: unknown): string | null {
 	if (typeof raw !== "string") return null;
-	const code = raw.trim().toUpperCase();
+	const upper = raw.trim().toUpperCase();
+	const code = /^[A-ZÆØÅ]{2,4} \d{3,5}[A-Z]?$/.test(upper) ? upper.replace(" ", "") : upper;
 	// "SEARCH" is the one reserved word: /api/courses/search is the search route.
 	return COURSE_CODE_PATTERN.test(code) && code !== "SEARCH" ? code : null;
+}
+
+/** A DBH «Emnekode» → the code the school itself writes (checked against
+ *  the schools' own pages 03.12.2026). DBH appends the course version:
+ *  - after a hyphen almost everywhere ("TTK4100-1", UiB "DIGI101-0",
+ *    UiT "BED-1507-1"; UiA also "ENE244-G");
+ *  - as one last digit at BI, which writes «GRA 6754» ("GRA67541").
+ *  Null when what is left is not a course code. */
+export function courseCodeFromDbh(raw: unknown, school?: string): string | null {
+	if (typeof raw !== "string") return null;
+	const code = raw.trim().toUpperCase();
+	if (school === "8241") {
+		const bi = /^([A-ZÆØÅ]{3})(\d{4})\d$/.exec(code);
+		return bi ? normalizeCourseCode(`${bi[1]}${bi[2]}`) : null;
+	}
+	return normalizeCourseCode(code.replace(school === "1171" ? /-(\d{1,2}|[A-Z])$/ : /-\d{1,2}$/, ""));
 }
 
 export function isTopicStatus(value: unknown): value is TopicStatus {
@@ -719,7 +752,7 @@ export function courseContextText(
 ): string {
 	const lines: string[] = [
 		"[Session context] — this session belongs to one of the learner's university courses and is exam preparation. " +
-			"The learner studies at NTNU and uses the app in Norwegian: speak Norwegian (bokmål) unless they write in another language.",
+			`The learner studies at ${schoolById(course.school).name} and uses the app in Norwegian: speak Norwegian (bokmål) unless they write in another language.`,
 		"",
 		`Course: ${course.code} ${course.name}${course.credits ? ` (${course.credits} credits)` : ""}${course.level ? `, ${course.level}` : ""}`,
 	];
@@ -764,7 +797,8 @@ export function courseContextText(
 	for (const source of course.sources) {
 		switch (source.kind) {
 			case "ntnu":
-				lines.push(`- Official NTNU course page: ${source.url}`);
+			case "coursepage":
+				lines.push(`- Official course page${source.kind === "coursepage" ? " (read by the app's AI: check the facts against it)" : ""}: ${source.url}`);
 				break;
 			case "link":
 				lines.push(`- Link, ${source.title}: ${source.url}`);

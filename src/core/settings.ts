@@ -36,6 +36,7 @@ import type { ChatSettings } from "./contracts/chat.ts";
 import type { SearchEngineId } from "./search.ts";
 import { isDictationLanguage, type DictationLanguage } from "./dictation.ts";
 import { RETIRED_TOOL_KEYS } from "./pending.ts";
+import { isSchoolId } from "./schools.ts";
 import {
 	CUSTOM_PERSONA_MAX,
 	FINISH_YEARS,
@@ -832,6 +833,9 @@ function sanitizePersonal(raw: Record<string, unknown>): PersonalSettings {
 	if (level) out.level = level;
 	const finishYear = oneOf(raw.finishYear, FINISH_YEARS);
 	if (finishYear) out.finishYear = finishYear;
+	// The school (flere skoler, 2026-12-03): a DBH institusjonskode from the
+	// table, else dropped (absent = NTNU).
+	if (isSchoolId(raw.school)) out.school = raw.school;
 	return out;
 }
 

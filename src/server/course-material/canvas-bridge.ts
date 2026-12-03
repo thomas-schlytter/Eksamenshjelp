@@ -86,17 +86,21 @@ export interface CanvasClient {
 
 const LOGIN_TIMEOUT_MS = 11 * 60_000;
 
-export const desktopCanvasClient: CanvasClient = {
-	session: () => request("session", {}, 30_000),
-	login: () => request("login", {}, LOGIN_TIMEOUT_MS),
-	courses: () => request("courses", {}, 90_000),
-	files: (courseId) => request("files", { courseId }, 180_000),
-	download: (url, dest) => request("download", { url, dest }, 6 * 60_000),
-	cancel: async () => {
-		try {
-			await request("cancel", {}, 10_000);
-		} catch {
-			/* nothing to close */
-		}
-	},
-};
+/** The shell's Canvas window for one school's Canvas: every request
+ *  names the origin, and the shell keeps one login per origin. */
+export function desktopCanvasClient(origin: string): CanvasClient {
+	return {
+		session: () => request("session", { origin }, 30_000),
+		login: () => request("login", { origin }, LOGIN_TIMEOUT_MS),
+		courses: () => request("courses", { origin }, 90_000),
+		files: (courseId) => request("files", { origin, courseId }, 180_000),
+		download: (url, dest) => request("download", { origin, url, dest }, 6 * 60_000),
+		cancel: async () => {
+			try {
+				await request("cancel", { origin }, 10_000);
+			} catch {
+				/* nothing to close */
+			}
+		},
+	};
+}

@@ -1,5 +1,6 @@
 "use client";
 
+import { schoolById } from "@/src/core";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -69,8 +70,10 @@ export function CourseNotFound({ code }: { code: string }) {
 
 /** The «⋯» menu: the fag's two rare actions. A real menu: arrow keys walk
  *  it, Esc and an outside click close it, focus returns to the button. */
-function CourseMenu({ custom, refreshing, onRefresh, onDelete }: {
+function CourseMenu({ custom, schoolShort = "NTNU", refreshing, onRefresh, onDelete }: {
 	custom: boolean;
+	/** «Oppdater fra UiO». */
+	schoolShort?: string;
 	refreshing: boolean;
 	onRefresh: () => void;
 	onDelete: () => void;
@@ -129,7 +132,7 @@ function CourseMenu({ custom, refreshing, onRefresh, onDelete }: {
 					{!custom && (
 						<button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); onRefresh(); }}>
 							<RefreshCwIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-							Oppdater fra NTNU
+							Oppdater fra {schoolShort}
 						</button>
 					)}
 					<button type="button" role="menuitem" className={cn(item, "text-destructive")} onClick={() => { setOpen(false); onDelete(); }}>
@@ -864,7 +867,8 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 		setRefreshing(true);
 		const error = await mutate(null, () => courseApi.refresh(code));
 		setRefreshing(false);
-		setNotice(error ? `Kunne ikke oppdatere fra NTNU. ${error}` : "Faget er oppdatert fra NTNU.");
+		const short = schoolById(course?.school).short;
+		setNotice(error ? `Kunne ikke oppdatere fra ${short}. ${error}` : `Faget er oppdatert fra ${short}.`);
 	};
 	const [confirm, setConfirm] = useState<"delete" | "regenerate" | null>(null);
 	const [confirmBusy, setConfirmBusy] = useState(false);
@@ -951,6 +955,7 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 							)}
 							<CourseMenu
 								custom={course.custom}
+								schoolShort={schoolById(course.school).short}
 								refreshing={refreshing}
 								onRefresh={() => void refresh()}
 								onDelete={() => setConfirm("delete")}
@@ -1059,7 +1064,7 @@ export function CoursePage({ initial, initialConfigured }: { initial: CourseAndP
 										rel="noreferrer"
 										className="flex items-center gap-1 self-start rounded-sm font-ui text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
 									>
-										Emnesiden hos NTNU
+										Emnesiden hos {schoolById(course.school).short}
 										<ExternalLinkIcon className="size-3.5" aria-hidden="true" />
 									</a>
 								)}

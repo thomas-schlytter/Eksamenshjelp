@@ -40,6 +40,7 @@ import {
 	isPersonaId,
 	type PersonalSettings,
 } from "../core/personal.ts";
+import { isSchoolId } from "../core/schools.ts";
 
 /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
 export type SettingsBodyResult<T> =
@@ -131,7 +132,7 @@ export function parseOnboardingSettingsBody(body: unknown): SettingsBodyResult<O
 }
 
 /** personal («Om deg»): { name?, persona?, customPersona?, field?, level?,
- *  finishYear? } — strict like every section parser: a wrong type, a value
+ *  finishYear?, school? } — strict like every section parser: a wrong type, a value
  *  off its list or text over its limit is a 400. Strings are trimmed; an
  *  empty string is the field cleared (absent). */
 export function parsePersonalSettingsBody(body: unknown): SettingsBodyResult<PersonalSettings> {
@@ -166,6 +167,10 @@ export function parsePersonalSettingsBody(body: unknown): SettingsBodyResult<Per
 			return { ok: false, error: `${key} must be one of: ${lists[key].join(", ")}` };
 		}
 		settings[key] = value;
+	}
+	if (raw.school !== undefined && raw.school !== "") {
+		if (!isSchoolId(raw.school)) return { ok: false, error: "school must be a known DBH institusjonskode" };
+		settings.school = raw.school;
 	}
 	return { ok: true, settings };
 }

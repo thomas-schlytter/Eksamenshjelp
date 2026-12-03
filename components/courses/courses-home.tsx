@@ -1,5 +1,6 @@
 "use client";
 
+import { useLearnerSchool } from "./use-school";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -70,9 +71,9 @@ function CourseCardSkeleton() {
 }
 
 /** The three steps, in one quiet line each: what will happen next. */
-function HowItWorks() {
+function HowItWorks({ schoolShort = "NTNU" }: { schoolShort?: string }) {
 	const steps = [
-		["Velg fag", "Appen henter emnesiden fra NTNU: innhold, læringsutbytte og eksamensdato."],
+		["Velg fag", `Appen henter emnesiden fra ${schoolShort}: innhold, læringsutbytte og eksamensdato.`],
 		["Kartlegg hva du kan", "Marker hvert tema som rødt, gult eller grønt, eller la AI-en teste deg."],
 		["Følg planen", "Du får en plan dag for dag fram mot eksamen, med det viktigste først."],
 	] as const;
@@ -94,7 +95,9 @@ function HowItWorks() {
  * welcome when there is no fag, otherwise the card grid sorted by nearest
  * exam. `addPanel` is the «Legg til fag» search, owned by the container.
  */
-export function CoursesOverview({ courses, error, adding, onToggleAdd, onRetry, addPanel, importHint }: {
+export function CoursesOverview({ courses, error, adding, onToggleAdd, onRetry, addPanel, importHint, schoolShort = "NTNU" }: {
+	/** The learner's school, in «henter emnesiden fra UiO». */
+	schoolShort?: string;
 	/** null = still loading (skeletons, never a flash of the welcome). */
 	courses: readonly CourseSummary[] | null;
 	error?: string | null;
@@ -117,10 +120,10 @@ export function CoursesOverview({ courses, error, adding, onToggleAdd, onRetry, 
 				{failure}
 				<h2 className="font-title text-3xl tracking-tight text-balance">Hvilket fag skal du ha eksamen i?</h2>
 				<p className="mx-auto mt-3 max-w-lg font-ui text-base text-muted-foreground text-pretty">
-					Skriv fagkoden eller navnet. Eksamenshjelp henter emnesiden fra NTNU og hjelper deg å lage en plan fram mot eksamen.
+					Skriv fagkoden eller navnet. Eksamenshjelp henter emnesiden fra {schoolShort} og hjelper deg å lage en plan fram mot eksamen.
 				</p>
 				<div className="mt-8" data-tour="add-course">{addPanel}</div>
-				<HowItWorks />
+				<HowItWorks schoolShort={schoolShort} />
 				{importHint}
 			</section>
 		);
@@ -246,6 +249,7 @@ export function CoursesHome({ initialConfigured, initialCourses, initialAdding =
 }) {
 	const router = useRouter();
 	const root = useRef<HTMLDivElement>(null);
+	const school = useLearnerSchool();
 	usePageTabCycle(root);
 	const launcher = useSessionLauncher(initialConfigured);
 	const { courses, error, reload } = useCourseSummaries(initialCourses);
@@ -279,6 +283,7 @@ export function CoursesHome({ initialConfigured, initialCourses, initialAdding =
 					<DailyQuoteView quote={quote} />
 					<div className="mt-10">
 						<CoursesOverview
+							schoolShort={school.short}
 							courses={courses}
 							error={error}
 							adding={adding}

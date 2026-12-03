@@ -1,5 +1,5 @@
 /**
- * POST /api/courses/[code]/refresh — fetch the course's NTNU data again.
+ * POST /api/courses/[code]/refresh — fetch the course's facts from its school again.
  * The learner's own exam date and own sources are left alone.
  */
 import { courseFailureResponse, refreshCourse } from "@/src/server";

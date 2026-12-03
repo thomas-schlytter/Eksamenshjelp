@@ -12,9 +12,11 @@ import { cn } from "@/lib/utils";
 import type { NewSource } from "./course-api";
 import { formatExamDate } from "./course-format";
 import { MAX_NOTE_CHARS, type Course, type CourseSource, type CourseSourceKind } from "./course-types";
+import { isNtnu, schoolById } from "@/src/core";
 
 const SOURCE_ICON: Record<CourseSourceKind, typeof FileTextIcon> = {
 	ntnu: LandmarkIcon,
+	coursepage: LandmarkIcon,
 	file: FileTextIcon,
 	folder: FolderIcon,
 	link: LinkIcon,
@@ -23,6 +25,7 @@ const SOURCE_ICON: Record<CourseSourceKind, typeof FileTextIcon> = {
 
 const SOURCE_KIND_LABEL: Record<CourseSourceKind, string> = {
 	ntnu: "NTNU",
+	coursepage: "Emneside",
 	file: "Fil",
 	folder: "Mappe",
 	link: "Lenke",
@@ -301,7 +304,7 @@ export function SourceAdder({ onAdd, compact = false }: { onAdd: AddSource; comp
 				>
 					<div className="flex flex-col gap-1">
 						<label htmlFor={urlId} className="font-ui text-xs font-medium">Lenke</label>
-						<Input id={urlId} type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="F.eks. https://www.ntnu.no/studier/emner/TTK4100" spellCheck={false} />
+						<Input id={urlId} type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="F.eks. lenken til emnesiden eller fagets wiki" spellCheck={false} />
 					</div>
 					<div className="flex flex-col gap-1">
 						<label htmlFor={linkTitleId} className="font-ui text-xs font-medium">Tittel (valgfritt)</label>
@@ -369,7 +372,8 @@ function NtnuText({ title, text }: { title: string; text?: string }) {
 
 /**
  * KONTEKST: what the app knows about the fag. «Hentet automatisk» is the
- * NTNU course page; «Ditt materiale» is whatever the student adds.
+ * school's course page (NTNU's own reader, or the AI for other schools);
+ * «Ditt materiale» is whatever the student adds.
  */
 export function SourcesPanel({ course, onAdd, onRemove }: {
 	course: Course;
@@ -378,21 +382,22 @@ export function SourcesPanel({ course, onAdd, onRemove }: {
 }) {
 	const auto = course.sources.filter((source) => source.auto);
 	const own = course.sources.filter((source) => !source.auto);
-	const fetched = formatExamDate(course.ntnuFetchedAt);
+	const school = schoolById(course.school);
+	const fetched = formatExamDate(isNtnu(school) ? course.ntnuFetchedAt : course.pageReadAt);
 	return (
 		<section data-tour="course-sources" data-testid="course-sources" aria-label="Kontekst" className="flex flex-col gap-8">
 			<div>
 				<h2 className="font-ui text-base font-semibold">Hentet automatisk</h2>
 				{course.custom ? (
 					<p className="mt-2 font-ui text-sm text-muted-foreground">
-						Dette faget la du inn selv, så appen har ikke hentet noe fra NTNU. Legg gjerne inn emnebeskrivelse og pensum under Ditt materiale.
+						Dette faget la du inn selv, så appen har ikke hentet noe fra {school.short}. Legg gjerne inn emnebeskrivelse og pensum under Ditt materiale.
 					</p>
 				) : (
 					<div className="mt-2 rounded-2xl border bg-card p-4">
 						<div className="flex flex-wrap items-center justify-between gap-2">
 							<p className="flex items-center gap-2 font-ui text-sm font-medium">
 								<LandmarkIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-								Emnesiden hos NTNU
+								Emnesiden hos {school.short}
 							</p>
 							{course.url && (
 								<a href={course.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-sm font-ui text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
@@ -401,7 +406,8 @@ export function SourcesPanel({ course, onAdd, onRemove }: {
 								</a>
 							)}
 						</div>
-						{fetched && <p className="mt-1 font-ui text-xs text-muted-foreground">Sist hentet {fetched}. Velg «Oppdater fra NTNU» i menyen øverst for å hente på nytt.</p>}
+						{fetched && <p className="mt-1 font-ui text-xs text-muted-foreground">Sist hentet {fetched}. Velg «Oppdater fra {school.short}» i menyen øverst for å hente på nytt.</p>}
+						{!isNtnu(school) && <p className="mt-1 font-ui text-xs text-muted-foreground">{fetched ? "Appen leste emnesiden med AI. Sjekk eksamensdatoen og eksamensformen mot emnesiden." : "Appen leter etter emnesiden. Finner den den ikke, kan du legge inn eksamensdatoen og en lenke selv."}</p>}
 						<div className="mt-3">
 							<NtnuText title="Faglig innhold" text={course.content} />
 							<NtnuText title="Læringsutbytte" text={course.learningOutcome} />

@@ -78,12 +78,13 @@ beforeEach(() => {
 });
 
 describe("the fagmappe convention (core)", () => {
-	it("a folder name is a course code only when NTNU could mean it", () => {
+	it("a folder name is a course code only when a school could mean it", () => {
 		assert.equal(courseCodeFromFolderName("TTK4100"), "TTK4100");
 		assert.equal(courseCodeFromFolderName("ttk4100"), "TTK4100");
 		assert.equal(courseCodeFromFolderName("Notater"), null, "no digit, no course");
 		assert.equal(courseCodeFromFolderName(".git"), null);
-		assert.equal(courseCodeFromFolderName("TTK 4100"), null, "spaces are not a code");
+		assert.equal(courseCodeFromFolderName("GRA 6035"), "GRA6035", "BI writes a space between letters and digits");
+		assert.equal(courseCodeFromFolderName("Notater 2023"), null, "any other space is no code");
 		assert.equal(courseCodeFromFolderName("Eksamen 2023"), null);
 	});
 

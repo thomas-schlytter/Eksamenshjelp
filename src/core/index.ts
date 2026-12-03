@@ -104,6 +104,9 @@ export * from "./coverage.ts";
 export * from "./session-markdown.ts";
 // courses.ts (exam mode): the course/topic/exam-plan contract + pure logic.
 export * from "./courses.ts";
+// schools.ts (flere skoler, 2026-12-03): the school table, course page
+// URLs and the guiding grade scale. Pure.
+export * from "./schools.ts";
 // data-import.ts: the "Importer fra LearnHarness" contract (types + defaults).
 export * from "./data-import.ts";
 // Fase 7b: the fag page's verdict, the flame (days in a row) and the

@@ -3,7 +3,7 @@
  * under the learner's documents folder (src/core/setup-prompts.ts has the
  * convention). A setup AI or the learner drops a folder named after a
  * course code there, and the app
- *  - creates the course from NTNU, exactly like «Legg til fag» (createCourse),
+ *  - creates the course from the learner's school, exactly like «Legg til fag» (createCourse),
  *    when it does not exist yet,
  *  - links the folder as a `folder` source (a second source when the course
  *    already has others),
@@ -13,8 +13,8 @@
  * When it looks: at startup (the first window's events stream installs the
  * watcher, which scans once), on every change under the folder (fs.watch,
  * debounced), and when the window gets focus (POST /api/course-folders/scan).
- * Folder names that are no course code are ignored and logged; a code NTNU
- * does not know is retried later, never invented.
+ * Folder names that are no course code are ignored and logged; a code the
+ * school does not know is retried later, never invented.
  */
 
 import * as fs from "node:fs";
@@ -154,9 +154,9 @@ async function linkFolder(code: string, dir: string, s: FolderState): Promise<"l
 		if (until !== undefined && until > Date.now()) return "unknown";
 		const created = await createCourse({ code });
 		if (!created.ok) {
-			const unreachable = created.code === "ntnu_unreachable";
+			const unreachable = created.code === "school_unreachable";
 			s.skip.set(code, Date.now() + (unreachable ? courseFolderSeams.retryUnreachableMs : courseFolderSeams.retryUnknownMs));
-			console.info(`[course-folders] ${path.basename(dir)}: ${unreachable ? "NTNU svarte ikke, prøver igjen senere" : `fant ikke ${code} hos NTNU, ignorert`}`);
+			console.info(`[course-folders] ${path.basename(dir)}: ${unreachable ? "skolen svarte ikke, prøver igjen senere" : `fant ikke ${code} hos skolen, ignorert`}`);
 			return "unknown";
 		}
 		s.skip.delete(code);

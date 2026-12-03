@@ -1,6 +1,6 @@
 /**
  * The mock exam as a printable HTML document (fase 6) — what the PDF is
- * printed from. A sober NTNU-style paper: a cover page with the exam facts
+ * printed from. A sober paper in the style of the school's own exams: a cover page with the exam facts
  * (as the past papers list them), then the tasks with their points, parts,
  * figures and multiple-choice options. Math is KaTeX HTML; figures are SVG
  * inside <img> data URIs (an image document never runs script or loads
@@ -13,6 +13,7 @@
  * its font URLs already resolved.
  */
 
+import { schoolById } from "./schools.ts";
 import katex from "katex";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { mathFromMarkdown } from "mdast-util-math";
@@ -189,7 +190,7 @@ export function mockExamHtml(exam: PublicMockExam, opts: MockExamHtmlOptions): s
 		: "";
 	const coverHtml = exam.practice ? practiceHead : `
 <section class="cover">
-<p class="inst">Norges teknisk-naturvitenskapelige universitet</p>
+<p class="inst">${escapeHtml(schoolById(exam.school).name)}</p>
 <h1>Eksamensoppgave i ${escapeHtml(exam.code)} ${escapeHtml(exam.courseName)}</h1>
 <p class="mock">Prøveeksamen, laget i Eksamenshjelp etter formen på tidligere eksamener.</p>
 <dl>${facts.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("")}</dl>

@@ -34,7 +34,7 @@ export const COURSE_FOLDER_README = [
 	"Denne mappen er til fagene du øver på i Eksamenshjelp.",
 	"",
 	"- Lag én mappe per fag, og gi den fagkoden som navn, for eksempel TTK4100.",
-	"  Appen legger da til faget av seg selv, med fakta fra NTNU.",
+	"  Appen legger da til faget av seg selv, med fakta fra skolen din.",
 	"- Legg tidligere eksamener og løsningsforslag i fagets mappe, for eksempel",
 	"  TTK4100/2023host_eksamen.pdf og TTK4100/2023host_LF.pdf (sesong: var, host eller kont).",
 	"- Du kan også legge inn egne notater, øvinger og bilder.",
@@ -43,9 +43,11 @@ export const COURSE_FOLDER_README = [
 	"",
 ].join("\n");
 
-/** The course code a folder name stands for, or null. NTNU codes always
+/** The course code a folder name stands for, or null. Course codes always
  *  carry a digit; requiring one keeps folders like «Notater» or «Gammelt»
- *  from becoming courses. Pure; exported for the tests. */
+ *  from becoming courses. A space is allowed only the way BI writes its
+ *  codes («GRA 6035», normalizeCourseCode), so «Notater 2023» stays a
+ *  folder. Pure; exported for the tests. */
 export function courseCodeFromFolderName(name: string): string | null {
 	if (name.startsWith(".")) return null;
 	const code = normalizeCourseCode(name);
@@ -79,7 +81,8 @@ export function classifyExamFiles(files: readonly string[]): ExamFileCounts {
 /** The Norwegian prompt a learner pastes into Claude Code or Codex to fetch
  *  earlier exams into the fagmappe. `folder` is the real path when the app
  *  knows it; without it the prompt names both platform conventions. */
-export function canvasPrompt(opts: { codes: readonly string[]; folder?: string }): string {
+export function canvasPrompt(opts: { codes: readonly string[]; folder?: string; school?: string }): string {
+	const school = opts.school ?? "NTNU";
 	const codes = [...new Set(opts.codes.map((c) => c.trim().toUpperCase()).filter(Boolean))];
 	const example = codes[0] ?? "TTK4100";
 	const sep = opts.folder && opts.folder.includes("\\") && !opts.folder.includes("/") ? "\\" : "/";
@@ -87,14 +90,14 @@ export function canvasPrompt(opts: { codes: readonly string[]; folder?: string }
 		? `Fagmappen min er ${opts.folder}. Hvert fag har en egen undermappe med fagkoden som navn, for eksempel ${opts.folder}${sep}${example}.`
 		: `Fagmappen min er ${COURSE_FOLDER_DISPLAY.mac} på Mac eller ${COURSE_FOLDER_DISPLAY.windows} på Windows. Hvert fag har en egen undermappe med fagkoden som navn, for eksempel ${COURSE_FOLDER_DISPLAY.mac}/${example}.`;
 	return [
-		"Hei! Jeg studerer ved NTNU og øver til eksamen med appen Eksamenshjelp. Hjelp meg å hente tidligere eksamener og løsningsforslag til fagmappen min.",
+		`Hei! Jeg studerer ved ${school} og øver til eksamen med appen Eksamenshjelp. Hjelp meg å hente tidligere eksamener og løsningsforslag til fagmappen min.`,
 		"",
 		codes.length > 0 ? `Fagene mine: ${codes.join(", ")}.` : "Spør meg først hvilke fag jeg tar (fagkodene, for eksempel TTK4100).",
 		where,
 		"",
 		"Slik gjør du det:",
-		"1. Bruk nettleseren der jeg allerede er logget inn (Canvas, Innsida og NTNUs nettsider). Skriv aldri inn et passord, og spør meg aldri om passordet mitt. Kommer du til en innloggingsside, stopp og be meg logge inn selv.",
-		"2. Let etter tidligere eksamener og løsningsforslag for hvert fag: i fagets rom i Canvas (Filer, Moduler og Sider), på emnesiden hos NTNU og på fagets wiki eller nettside.",
+		`1. Bruk nettleseren der jeg allerede er logget inn (Canvas og nettsidene til ${school}). Skriv aldri inn et passord, og spør meg aldri om passordet mitt. Kommer du til en innloggingsside, stopp og be meg logge inn selv.`,
+		`2. Let etter tidligere eksamener og løsningsforslag for hvert fag: i fagets rom i Canvas (Filer, Moduler og Sider), på emnesiden hos ${school} og på fagets wiki eller nettside.`,
 		`3. Last ned PDF-ene og lagre dem i fagets mappe som <FAGKODE>/<år><sesong>_eksamen.pdf og <FAGKODE>/<år><sesong>_LF.pdf, der sesong er var, host eller kont, for eksempel ${example}/2023host_eksamen.pdf og ${example}/2023host_LF.pdf. Ta de nyeste først, og høyst ti eksamener per fag. Lag mappen hvis den ikke finnes.`,
 		"4. Lagre bare eksamener og løsningsforslag. Ikke endre eller slett filer som allerede ligger i mappen, og ikke last ned den samme filen to ganger.",
 		"5. Er noe uklart, for eksempel hvilket fag eller år en fil hører til, eller om den faktisk er en eksamen, så spør meg før du fortsetter.",

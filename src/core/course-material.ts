@@ -14,7 +14,7 @@ import { normalizeCourseCode } from "./courses.ts";
 export const COURSE_MATERIAL_SOURCES = ["canvas", "web"] as const;
 export type CourseMaterialSource = (typeof COURSE_MATERIAL_SOURCES)[number];
 
-export type CourseMaterialErrorReason = "no-ai" | "no-browser" | "busy" | "error";
+export type CourseMaterialErrorReason = "no-ai" | "no-browser" | "no-canvas" | "busy" | "error";
 
 /** POST /api/course-material/fetch → this or `{ error }`. */
 export interface CourseMaterialStarted { jobId: string }
@@ -135,7 +135,6 @@ function sameStem(a: string, b: string): boolean {
 
 // ─── Canvas ──────────────────────────────────────────────────────────────────
 
-export const CANVAS_ORIGIN = "https://ntnu.instructure.com";
 
 export interface CanvasCourse {
 	id: number;

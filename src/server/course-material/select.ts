@@ -31,7 +31,7 @@ const selectionSchema = Type.Object({
 });
 
 const SYSTEM_PROMPT = [
-	"You pick course material for a university student preparing for an exam at NTNU.",
+	"You pick course material for a university student preparing for an exam at a Norwegian university or university college.",
 	"You get the files in one Canvas course (name, folder or module, size). Pick the ones that help exam practice:",
 	"- earlier exams and re-sit exams (eksamen, exam, kont, konte), newest first;",
 	"- their solutions (løsningsforslag, LF, fasit, solution);",

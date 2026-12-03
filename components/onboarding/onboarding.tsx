@@ -23,7 +23,9 @@
  * focus (src/server/course-folders.ts).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useLearnerSchool } from "@/components/courses/use-school";
+import { SCHOOLS, schoolById } from "@/src/core";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -441,6 +443,39 @@ export function PersonaChoices({ persona, custom, onPick, onCustom }: {
 }
 
 /** Hva studerer du / Hvilket nivå / Når blir du ferdig: one click picks. */
+/** «Hvor studerer du?»: the ten with full support as cards, every other
+ *  school in DBH in one list under them. */
+function SchoolChoices({ value, onPick }: { value: string | undefined; onPick: (id: string) => void }) {
+	const selectId = useId();
+	const featured = SCHOOLS.filter((s) => s.featured);
+	const others = SCHOOLS.filter((s) => !s.featured);
+	const other = others.find((s) => s.id === value);
+	return (
+		<div className="flex flex-col gap-4">
+			<div data-testid="onboarding-schools" className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2">
+				{featured.map((s) => (
+					<Option key={s.id} selected={value === s.id} onClick={() => onPick(s.id)} center testid={`onboarding-school-${s.id}`}>
+						{s.short}
+					</Option>
+				))}
+			</div>
+			<div className="flex flex-col gap-1.5">
+				<label htmlFor={selectId} className="text-sm font-medium">Annen skole</label>
+				<select
+					id={selectId}
+					data-testid="onboarding-school-other"
+					value={other?.id ?? ""}
+					onChange={(e) => { if (e.target.value) onPick(e.target.value); }}
+					className="h-12 rounded-lg border border-border bg-card px-3 text-[15px] text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+				>
+					<option value="">Velg skole …</option>
+					{others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+				</select>
+			</div>
+		</div>
+	);
+}
+
 function PickGrid({ options, value, onPick, icons, columns = "two", testid }: {
 	options: readonly string[];
 	value: string | undefined;
@@ -543,6 +578,7 @@ export function MiniChat({ persona, custom }: { persona: PersonaId; custom: stri
 export function MiniProfile({ name, personal }: { name: string; personal: PersonalSettings }) {
 	const persona = PERSONAS.find((p) => p.id === personaOf(personal))!;
 	const rows: [string, string | undefined][] = [
+		["Skole", personal.school ? schoolById(personal.school).short : undefined],
 		["Studerer", personal.field],
 		["Nivå", personal.level],
 		["Ferdig", personal.finishYear],
@@ -788,6 +824,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 		name: () => home,
 		style: () => <MiniStyle mode={shownMode} courses={courses} />,
 		persona: () => <MiniChat persona={persona} custom={custom} />,
+		school: () => <MiniProfile name={nm} personal={personal} />,
 		field: () => <MiniProfile name={nm} personal={personal} />,
 		level: () => <MiniProfile name={nm} personal={personal} />,
 		year: () => <MiniProfile name={nm} personal={personal} />,
@@ -882,6 +919,12 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
 						</>}
 					>
 						<PersonaChoices persona={persona} custom={custom} onPick={(id) => { if (id !== persona) save({ persona: id }); }} onCustom={setCustom} />
+					</OnboardingFrame>
+				);
+			case "school":
+				return (
+					<OnboardingFrame {...shared} title="Hvor studerer du?" lead="Da søker jeg i skolens fag og henter emnesidene derfra. Hopper du over, bruker jeg NTNU." footer={<><BackButton onClick={back} /><SkipStepButton onClick={next} /></>}>
+						<SchoolChoices value={personal.school} onPick={(id) => { save({ school: id }); later(() => go("school", guided)); }} />
 					</OnboardingFrame>
 				);
 			case "field":
@@ -1193,13 +1236,14 @@ function CoursesStep({ folders, onAdded, onNext, onBack, ...shared }: Shared & {
 }) {
 	const courses = folders?.courses ?? [];
 	const fromFolder = courses.filter((c) => c.folder);
+	const school = useLearnerSchool();
 	return (
 		<OnboardingFrame
 			{...shared}
 			title="Fagene dine"
 			lead={fromFolder.length > 0
 				? "Vi fant disse fagene i fagmappen din. Mangler noen, søker du dem opp under."
-				: "Søk opp fagene du skal ta eksamen i. Appen henter eksamensdato og pensum fra NTNU."}
+				: `Søk opp fagene du skal ta eksamen i. Appen henter eksamensdato og pensum fra ${school.short}.`}
 			footer={<>
 				<BackButton onClick={onBack} />
 				{courses.length > 0 ? <NextButton onClick={onNext} /> : <SkipStepButton onClick={onNext} />}
@@ -1215,7 +1259,7 @@ function CoursesStep({ folders, onAdded, onNext, onBack, ...shared }: Shared & {
 			)}
 			{folders && folders.unknown.length > 0 && (
 				<p className="text-sm text-muted-foreground" data-testid="onboarding-unknown">
-					Fant ikke {folders.unknown.join(", ")} hos NTNU. Sjekk at mappen heter det samme som fagkoden.
+					Fant ikke {folders.unknown.join(", ")} hos {school.short}. Sjekk at mappen heter det samme som fagkoden.
 				</p>
 			)}
 		</OnboardingFrame>

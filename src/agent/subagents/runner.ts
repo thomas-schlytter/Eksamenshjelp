@@ -636,6 +636,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 				id: port.newExamId(),
 				code: course.code,
 				courseName: course.name,
+				...(course.school ? { school: course.school } : {}),
 				createdAt: new Date().toISOString(),
 				...(level !== "exam" ? { level } : {}),
 				...(storedPractice ? { practice: storedPractice } : {}),

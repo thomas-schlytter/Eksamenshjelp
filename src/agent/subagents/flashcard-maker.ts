@@ -1,4 +1,5 @@
 import { Type, type Static } from "typebox";
+import { schoolById } from "../../core/schools.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { PiEngine } from "../models.ts";
@@ -51,7 +52,7 @@ export const flashcardSubmitSchema = Type.Object({
 
 type Submission = Static<typeof flashcardSubmitSchema>;
 
-export const FLASHCARD_MAKER_INSTRUCTIONS = `You write recall cards (spørsmålskort) for one NTNU course. A student practises them alone, card by card, without a teacher, to check that the course's core facts sit before the exam.
+export const FLASHCARD_MAKER_INSTRUCTIONS = `You write recall cards (spørsmålskort) for one course at a Norwegian university or university college. A student practises them alone, card by card, without a teacher, to check that the course's core facts sit before the exam.
 
 ## 1. Read the material first
 
@@ -85,7 +86,7 @@ Answer every card yourself from the question alone. Every right option must be r
 Call submit_flashcards exactly once with every card. Set topicId when a card belongs to one of the course's topics (copy the id from the list), and topic to that topic's title (or a short topic name of your own when none fits). Set source to where the card comes from. If the submission is refused, fix exactly what the message says and submit again.`;
 
 export interface FlashcardMakerInput {
-	course: Pick<Course, "code" | "name" | "exam" | "sources" | "topics" | "content" | "learningOutcome">;
+	course: Pick<Course, "code" | "name" | "school" | "exam" | "sources" | "topics" | "content" | "learningOutcome">;
 	/** "new" = a whole deck; "more" = «Legg til flere». */
 	mode: "new" | "more";
 	/** «Legg til flere»: the deck's questions, never to be repeated. */
@@ -112,6 +113,7 @@ export function flashcardMakerPrompt(input: FlashcardMakerInput): string {
 	const exam = course.exam;
 	const lines: string[] = [
 		`Course: ${course.code} ${course.name}`,
+		`School: ${schoolById(course.school).name}`,
 		`Exam facts on record: ${[exam.form, exam.duration ? `duration ${exam.duration}` : undefined, exam.aids ? `aids: ${exam.aids}` : undefined].filter(Boolean).join("; ") || "(none)"}`,
 	];
 	if (course.content) lines.push("", "Course content (official):", course.content.slice(0, 3_000));
@@ -121,7 +123,7 @@ export function flashcardMakerPrompt(input: FlashcardMakerInput): string {
 	for (const s of course.sources) {
 		if (s.kind === "file" || s.kind === "folder") lines.push(`- ${s.kind === "folder" ? "Folder" : "File"}, ${s.title}: ${s.path}`);
 		else if (s.kind === "note") lines.push(`- Note, ${s.title}: ${(s.text ?? "").slice(0, 2_000)}`);
-		else if (s.url) lines.push(`- ${s.kind === "ntnu" ? "NTNU course page" : `Link, ${s.title}`}: ${s.url}`);
+		else if (s.url) lines.push(`- ${s.kind === "ntnu" || s.kind === "coursepage" ? "Course page" : `Link, ${s.title}`}: ${s.url}`);
 	}
 	lines.push("", "Topics (id — title — exam relevance 1-3):");
 	if (course.topics.length === 0) lines.push("- (no topic list; leave topicId out)");

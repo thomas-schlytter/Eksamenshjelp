@@ -3,7 +3,9 @@
  *
  * Every operation is read → change → save → announce: the store adapter
  * (src/store/courses.ts) persists, this module validates input, talks to
- * NTNU (src/server/ntnu.ts), generates topic lists (a background model
+ * the learner's school (NTNU through src/server/ntnu.ts; every other school
+ * through DBH, src/server/dbh.ts, and the AI reading its course page,
+ * src/server/course-page.ts), generates topic lists (a background model
  * when one is configured, the deterministic reserve otherwise) and emits
  * `courses-changed`. Routes are thin wrappers: each function returns a
  * CourseOutcome the route maps straight to HTTP.
@@ -50,6 +52,10 @@ import { courseStore } from "../store/courses.ts";
 import { settingsStore } from "../store/settings.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { createNtnuClient, NtnuUnreachableError, type NtnuClient, type NtnuCoursePage } from "./ntnu.ts";
+import { createDbhClient, type DbhClient } from "./dbh.ts";
+import { readCoursePage, type CoursePageFacts } from "./course-page.ts";
+import { searchProvider } from "./search.ts";
+import { isNtnu, NTNU_SCHOOL_ID, schoolById, schoolOf, type School } from "../core/schools.ts";
 
 // ─── Outcomes ────────────────────────────────────────────────────────────────
 
@@ -63,12 +69,11 @@ export type CourseOutcome<Extra = object> = ({ ok: true; course: Course; plan: E
 
 const fail = (status: CourseFailure["status"], code: string, error: string): CourseFailure => ({ ok: false, status, code, error });
 const notFound = (code: string): CourseFailure => fail(404, "not_found", `Fant ikke faget ${code}. Det kan ha blitt slettet.`);
-const INVALID_CODE = fail(400, "invalid_code", "Fagkoden ser ikke riktig ut. Skriv den slik den står hos NTNU, for eksempel TTK4100.");
-const NTNU_UNREACHABLE = fail(
-	502,
-	"ntnu_unreachable",
-	"Fikk ikke kontakt med NTNU akkurat nå. Prøv igjen om litt, eller legg inn faget manuelt.",
-);
+const INVALID_CODE = fail(400, "invalid_code", "Fagkoden ser ikke riktig ut. Skriv den slik skolen skriver den, for eksempel TTK4100.");
+const unreachable = (school: School): CourseFailure =>
+	fail(502, "school_unreachable", `Fikk ikke kontakt med ${school.short} akkurat nå. Prøv igjen om litt, eller legg inn faget manuelt.`);
+const courseNotFound = (code: string, school: School): CourseFailure =>
+	fail(404, "course_not_found", `Fant ikke ${code} hos ${school.short}. Sjekk fagkoden, eller legg inn faget manuelt.`);
 
 /** The JSON body + status for a failure (routes: `Response.json(...failureResponse(outcome))`). */
 export function courseFailureResponse(failure: CourseFailure): Response {
@@ -82,12 +87,21 @@ type GeneratedTopics = { drafts: TopicDraft[]; by: "ai" | "fallback" };
 export const courseSeams: {
 	/** The NTNU client (tests inject one over a fake fetch). */
 	ntnu: NtnuClient;
+	/** Every other school's course list (tests inject one). */
+	dbh: DbhClient;
+	/** The AI reading another school's course page (tests inject one). */
+	coursePage: (school: School, code: string, todayIso: string) => Promise<CoursePageFacts | null>;
+	/** The learner's school (the `personal` settings section). */
+	school: () => School;
 	/** The learner's local date, YYYY-MM-DD. */
 	today: () => string;
 	/** The background engine for topic generation; undefined = not configured. */
 	topicEngine: () => PiEngine | undefined;
 } = {
 	ntnu: globalNtnuClient(),
+	dbh: globalDbhClient(),
+	coursePage: (school, code, todayIso) => readCoursePage(school, code, todayIso, { engine: resolveTopicEngine, search: searchProvider }),
+	school: () => schoolOf(settingsStore.readSettings()?.personal),
 	today: () => localIsoDate(),
 	topicEngine: resolveTopicEngine,
 };
@@ -101,6 +115,19 @@ function globalNtnuClient(): NtnuClient {
 		readCache: courseStore.readNtnuList,
 		writeCache: courseStore.writeNtnuList,
 	}));
+}
+
+function globalDbhClient(): DbhClient {
+	const g = globalThis as typeof globalThis & { __lhDbhClient?: DbhClient };
+	return (g.__lhDbhClient ??= createDbhClient({
+		readCache: courseStore.readDbhList,
+		writeCache: courseStore.writeDbhList,
+	}));
+}
+
+/** The school a course belongs to (absent = NTNU, every older course). */
+export function courseSchool(course: Pick<Course, "school">): School {
+	return schoolById(course.school ?? NTNU_SCHOOL_ID);
 }
 
 /** Topic generation is short structured background work: the extractor
@@ -165,6 +192,15 @@ export type CourseSearchOutcome = { ok: true; hits: CourseSearchHit[] } | Course
 export async function searchCourses(query: string): Promise<CourseSearchOutcome> {
 	const q = query.trim().slice(0, 80);
 	if (!q) return { ok: true, hits: [] };
+	const school = courseSeams.school();
+	if (!isNtnu(school)) {
+		try {
+			return { ok: true, hits: await courseSeams.dbh.search(school.id, q) };
+		} catch (err) {
+			console.error(`[courses] DBH search for ${school.short} failed:`, err);
+			return unreachable(school);
+		}
+	}
 	const today = courseSeams.today();
 	try {
 		return { ok: true, hits: await courseSeams.ntnu.search(q, today) };
@@ -181,15 +217,17 @@ export async function searchCourses(query: string): Promise<CourseSearchOutcome>
 			}
 		}
 		console.error("[courses] NTNU search failed:", err);
-		return NTNU_UNREACHABLE;
+		return unreachable(school);
 	}
 }
 
-/** Warm the NTNU list in the background so the first search is instant.
- *  Never throws and never runs in tests. */
+/** Warm the school's list in the background so the first search is
+ *  instant. Never throws and never runs in tests. */
 export function warmCourseSearch(): void {
 	if (process.env.NODE_ENV === "test") return;
-	void courseSeams.ntnu.courseList().catch(() => undefined);
+	const school = courseSeams.school();
+	if (isNtnu(school)) void courseSeams.ntnu.courseList().catch(() => undefined);
+	else void courseSeams.dbh.courseList(school.id).catch(() => undefined);
 }
 
 export function readCourse(rawCode: string): CourseOutcome {
@@ -242,11 +280,9 @@ async function fetchFromNtnu(code: string): Promise<{ page: NtnuCoursePage; list
 		page = await courseSeams.ntnu.coursePage(code, today);
 	} catch (err) {
 		if (!(err instanceof NtnuUnreachableError)) console.error(`[courses] unexpected NTNU failure for ${code}:`, err);
-		return NTNU_UNREACHABLE;
+		return unreachable(schoolById(NTNU_SCHOOL_ID));
 	}
-	if (!page) {
-		return fail(404, "course_not_found", `Fant ikke ${code} hos NTNU. Sjekk fagkoden, eller legg inn faget manuelt.`);
-	}
+	if (!page) return courseNotFound(code, schoolById(NTNU_SCHOOL_ID));
 	let listDate: string | undefined;
 	try {
 		listDate = await courseSeams.ntnu.examDate(code, today);
@@ -279,25 +315,118 @@ export async function createCourse(body: unknown): Promise<CourseOutcome> {
 	if (existing) return done(existing);
 	const nowIso = new Date().toISOString();
 
+	const school = courseSeams.school();
+
 	if (input.custom === true) {
 		const name = typeof input.name === "string" ? input.name.trim().slice(0, 160) : "";
 		if (!name) return fail(400, "name_required", "Skriv inn et navn på faget.");
-		return done(commit(blankCourse(code, name, true, nowIso)));
+		return done(commit({ ...blankCourse(code, name, true, nowIso), school: school.id }));
 	}
+
+	if (!isNtnu(school)) return createFromDbh(code, school, nowIso);
 
 	const fetched = await fetchFromNtnu(code);
 	if ("ok" in fetched) return fetched;
 	// Two requests for the same new course: the first one to finish wins.
 	const raced = courseStore.getCourse(code);
 	if (raced) return done(raced);
-	const course = blankCourse(code, fetched.page.name, false, nowIso);
+	const course = { ...blankCourse(code, fetched.page.name, false, nowIso), school: NTNU_SCHOOL_ID };
 	applyNtnuPage(course, fetched.page, fetched.listDate, nowIso);
 	return done(commit(course));
+}
+
+/** Another school: the course is made at once from DBH (code, name,
+ *  credits); the AI reads the course page in the background and the
+ *  course updates when it is done (`courses-changed`). */
+async function createFromDbh(code: string, school: School, nowIso: string): Promise<CourseOutcome> {
+	let entry;
+	try {
+		entry = await courseSeams.dbh.find(school.id, code);
+	} catch (err) {
+		console.error(`[courses] DBH lookup of ${code} at ${school.short} failed:`, err);
+		return unreachable(school);
+	}
+	if (!entry) return courseNotFound(code, school);
+	const raced = courseStore.getCourse(code);
+	if (raced) return done(raced);
+	const course: Course = {
+		...blankCourse(code, entry.name, false, nowIso),
+		school: school.id,
+		...(entry.credits ? { credits: entry.credits } : {}),
+	};
+	commit(course);
+	readPageInBackground(code);
+	return done(course);
+}
+
+/** Courses whose page the AI is reading right now (one read per course). */
+const pageReads = new Set<string>();
+
+function readPageInBackground(code: string): void {
+	if (pageReads.has(code)) return;
+	pageReads.add(code);
+	void readPageInto(code)
+		.catch((err) => console.error(`[courses] reading the course page of ${code} failed:`, err))
+		.finally(() => pageReads.delete(code));
+}
+
+/** Read the page and fold it into the course. Null = nothing found. */
+async function readPageInto(code: string): Promise<Course | null> {
+	const before = courseStore.getCourse(code);
+	if (!before) return null;
+	const school = courseSchool(before);
+	const facts = await courseSeams.coursePage(school, code, courseSeams.today());
+	if (!facts) return null;
+	// Re-read: the learner may have edited the course while the AI read.
+	const course = courseStore.getCourse(code);
+	if (!course) return null;
+	applyCoursePage(course, facts, school, new Date().toISOString());
+	return commit(course);
+}
+
+/** Fold what the AI read into a course. Only fields the page gave are
+ *  replaced (the AI may miss a section that is there); the learner's own
+ *  exam date always survives. */
+export function applyCoursePage(course: Course, facts: CoursePageFacts, school: School, nowIso: string): void {
+	course.custom = false;
+	course.url = facts.url;
+	for (const key of ["name", "credits", "content", "learningOutcome", "learningMethods", "materials"] as const) {
+		const value = facts[key];
+		if (value) course[key] = value;
+	}
+	if (facts.exam.form) {
+		const ownDate = course.examDateSetBy === "self" ? course.exam.date : undefined;
+		const date = ownDate ?? facts.exam.date;
+		course.exam = { ...facts.exam, ...(date ? { date } : {}) };
+		if (!ownDate) {
+			if (facts.exam.date) course.examDateSetBy = "page";
+			else delete course.examDateSetBy;
+		}
+	}
+	course.pageReadAt = nowIso;
+	const old = course.sources.find((s) => s.auto && s.kind === "coursepage");
+	const source: CourseSource = {
+		id: old?.id ?? newId("src"),
+		kind: "coursepage",
+		title: `Emnesiden (${school.short})`,
+		url: facts.url,
+		auto: true,
+		addedAt: old?.addedAt ?? nowIso,
+	};
+	course.sources = [source, ...course.sources.filter((s) => !(s.auto && s.kind === "coursepage"))];
 }
 
 export async function refreshCourse(rawCode: string): Promise<CourseOutcome> {
 	const loaded = load(rawCode);
 	if (isFailure(loaded)) return loaded;
+	const school = courseSchool(loaded);
+	if (!isNtnu(school)) {
+		const read = await readPageInto(loaded.code);
+		if (read) return done(read);
+		const course = courseStore.getCourse(loaded.code);
+		if (!course) return notFound(loaded.code);
+		return fail(404, "page_not_found", `Fant ikke emnesiden til ${course.code} hos ${school.short}. Legg gjerne inn eksamensdatoen og en lenke til emnesiden selv.`);
+	}
 	const fetched = await fetchFromNtnu(loaded.code);
 	if ("ok" in fetched) return fetched;
 	// Re-read: the learner may have edited the course while NTNU answered.
@@ -328,7 +457,7 @@ export function patchCourse(rawCode: string, body: unknown): CourseOutcome {
 		const exam = asObject(input.exam);
 		if ("date" in exam) {
 			if (exam.date === null || exam.date === "") {
-				// Clearing hands the date back to NTNU (the next refresh fills it).
+				// Clearing hands the date back to the school (the next refresh fills it).
 				delete course.exam.date;
 				delete course.examDateSetBy;
 			} else if (isIsoDate(exam.date)) {

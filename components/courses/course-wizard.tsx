@@ -1,5 +1,6 @@
 "use client";
 
+import { schoolById } from "@/src/core";
 import { useId, useState } from "react";
 import { ArrowLeftIcon, ArrowRightIcon, LoaderCircleIcon, SparklesIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -61,8 +62,9 @@ export function CourseWizard({ course, actions, initialStep = 0 }: {
 	const own = course.sources.filter((source) => !source.auto);
 	const counts = topicCounts(course.topics);
 	const assessed = course.topics.length - counts.unknown;
-	// Only a date NTNU actually gave (not one the learner typed in).
-	const fromNtnu = !course.custom && !!course.exam.date && course.examDateSetBy === "ntnu";
+	// Only a date the school gave (not one the learner typed in): NTNU's
+	// own data, or what the AI read on another school's course page.
+	const fromSchool = !course.custom && !!course.exam.date && (course.examDateSetBy === "ntnu" || course.examDateSetBy === "page");
 
 	const generate = async () => {
 		setGenerating(true);
@@ -98,8 +100,10 @@ export function CourseWizard({ course, actions, initialStep = 0 }: {
 					}}
 				>
 					<p className="font-ui text-sm leading-relaxed text-muted-foreground">
-						{fromNtnu
-							? `NTNU oppgir ${formatNumericDate(course.exam.date)}`
+						{fromSchool
+							? course.examDateSetBy === "page"
+								? `Emnesiden oppgir ${formatNumericDate(course.exam.date)}. Appen leste den med AI, så sjekk datoen.`
+								: `${schoolById(course.school).short} oppgir ${formatNumericDate(course.exam.date)}`
 							: "Datoen brukes til å lage en plan som rekker fram. Vet du den ikke ennå, hopper du bare over."}
 					</p>
 					<div className="flex flex-col gap-1">

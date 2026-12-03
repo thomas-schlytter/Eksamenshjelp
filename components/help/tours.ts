@@ -34,8 +34,8 @@ export const TOURS: readonly Tour[] = [
 				route: "/",
 				anchor: "add-course",
 				title: "Start med å legge til et fag",
-				text: "Søk på fagkode eller navn, for eksempel TTK4100. Appen henter emnebeskrivelse, læringsutbytte og eksamensdato fra NTNUs åpne emnesider.",
-				fallback: "På Hjem finner du knappen «Legg til fag». Søk på fagkode eller navn, så henter appen emnebeskrivelse og eksamensdato fra NTNUs åpne emnesider.",
+				text: "Søk på fagkode eller navn, for eksempel TTK4100. Appen henter emnebeskrivelse, læringsutbytte og eksamensdato fra skolens åpne emnesider.",
+				fallback: "På Hjem finner du knappen «Legg til fag». Søk på fagkode eller navn, så henter appen emnebeskrivelse og eksamensdato fra skolens åpne emnesider.",
 			},
 			{
 				id: "fagkort",
@@ -105,8 +105,8 @@ export const TOURS: readonly Tour[] = [
 				route: COURSE_ROUTE,
 				anchor: "exam-date",
 				title: "Sjekk eksamensdatoen",
-				text: "Datoen hentes fra NTNU når den finnes. Stemmer den ikke, eller mangler den, retter du den her. Planen regnes ut fra denne datoen.",
-				fallback: "På fagsiden står eksamensdatoen. Den hentes fra NTNU når den finnes, og du kan rette den selv. Planen regnes ut fra denne datoen.",
+				text: "Datoen hentes fra skolen når den finnes. Stemmer den ikke, eller mangler den, retter du den her. Planen regnes ut fra denne datoen.",
+				fallback: "På fagsiden står eksamensdatoen. Den hentes fra skolen når den finnes, og du kan rette den selv. Planen regnes ut fra denne datoen.",
 			},
 			{
 				id: "faner",
@@ -166,8 +166,8 @@ export const TOURS: readonly Tour[] = [
 				anchor: "course-sources",
 				openTab: "Kilder",
 				title: "Kildene til faget",
-				text: "Øverst ligger det appen har hentet selv fra NTNUs emneside. Under legger du til ditt eget.",
-				fallback: "Under «Kilder» ser du det appen har hentet selv fra NTNUs emneside, og det du har lagt til selv.",
+				text: "Øverst ligger det appen har hentet selv fra skolens emneside. Under legger du til ditt eget.",
+				fallback: "Under «Kilder» ser du det appen har hentet selv fra skolens emneside, og det du har lagt til selv.",
 			},
 			{
 				id: "filer",

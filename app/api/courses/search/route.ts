@@ -1,5 +1,5 @@
 /**
- * GET /api/courses/search?q= — search NTNU's courses by code or name
+ * GET /api/courses/search?q= — search the learner's school's courses by code or name
  * (at most 20 hits, from the cached course list).
  */
 import { searchCourses } from "@/src/server";

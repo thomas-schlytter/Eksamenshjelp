@@ -20,6 +20,7 @@
  * Pure and browser-safe: no IO here. Persistence is src/store/mock-exams.ts.
  */
 
+import { defaultGradeScale, NTNU_GRADE_SCALE, schoolById } from "./schools.ts";
 import type { CourseTopic } from "./courses.ts";
 import { latexProblems } from "./latex-check.ts";
 
@@ -193,6 +194,10 @@ export interface MockExam {
 	id: string;
 	code: string;
 	courseName: string;
+	/** The course's school (DBH id, src/core/schools.ts): the cover's
+	 *  institution and the default grade scale. Absent = NTNU (every paper
+	 *  from before flere skoler, 03.12.2026). */
+	school?: string;
 	title: string;
 	createdAt: string;
 	scoring: MockExamScoring;
@@ -214,7 +219,7 @@ export interface MockExam {
 }
 
 /** What the generator submits: everything but the app-assigned fields. */
-export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "createdAt" | "pageCount" | "level" | "practice"> & {
+export type MockExamDraft = Omit<MockExam, "id" | "code" | "courseName" | "school" | "createdAt" | "pageCount" | "level" | "practice"> & {
 	/** «Velg for meg» only: the topics the maker chose and why. The runner
 	 *  moves it into the stored exam's `practice`. */
 	practiceChoice?: MockExamPracticeReason[];
@@ -689,21 +694,13 @@ function autoChoiceProblems(draft: MockExamDraft, knownTopics: ReadonlySet<strin
 
 /** NTNU's recommended percent scale (owner, 2026-11-23: the default when the
  *  course material states no scale of its own). */
-export const NTNU_DEFAULT_GRADE_SCALE: MockExamGradeScale = {
-	source: "NTNUs anbefalte karakterskala",
-	bands: [
-		{ grade: "A", minPercent: 89 },
-		{ grade: "B", minPercent: 77 },
-		{ grade: "C", minPercent: 65 },
-		{ grade: "D", minPercent: 53 },
-		{ grade: "E", minPercent: 41 },
-		{ grade: "F", minPercent: 0 },
-	],
-};
+export const NTNU_DEFAULT_GRADE_SCALE: MockExamGradeScale = NTNU_GRADE_SCALE;
 
-/** The scale a result is graded on: the exam's own, else NTNU's default. */
-export function effectiveGradeScale(exam: Pick<MockExam, "gradeScale">): MockExamGradeScale {
-	return exam.gradeScale && exam.gradeScale.bands.length > 0 ? exam.gradeScale : NTNU_DEFAULT_GRADE_SCALE;
+/** The scale a result is graded on: the exam's own, else the school's
+ *  (none of the others publishes one, so NTNU's bands as «Veiledende
+ *  karakterskala»; owner decision 03.12.2026). */
+export function effectiveGradeScale(exam: Pick<MockExam, "gradeScale" | "school">): MockExamGradeScale {
+	return exam.gradeScale && exam.gradeScale.bands.length > 0 ? exam.gradeScale : defaultGradeScale(schoolById(exam.school));
 }
 
 /** The letter grade for a percent on a scale (highest band first). */

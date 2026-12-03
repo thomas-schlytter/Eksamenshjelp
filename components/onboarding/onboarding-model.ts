@@ -14,12 +14,15 @@ export function openOnboarding(): void {
 	window.dispatchEvent(new CustomEvent(OPEN_ONBOARDING_EVENT));
 }
 
-/** The twelve steps (personaliseringsrunden 02.12.2026, docs/preview/innforing.html). */
+/** The thirteen steps (personaliseringsrunden 02.12.2026,
+ *  docs/preview/innforing.html; «school» added by flere skoler 03.12.2026,
+ *  just before «field»). */
 export const ONBOARDING_STEPS = [
 	"welcome",
 	"name",
 	"style",
 	"persona",
+	"school",
 	"field",
 	"level",
 	"year",
@@ -131,6 +134,8 @@ export async function savePersonal(patch: Partial<PersonalSettings>, fetchImpl: 
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify(next),
 		});
+		// Texts that name the school (useLearnerSchool) reload on this.
+		if (res.ok && typeof window !== "undefined") window.dispatchEvent(new Event("lh:personal-changed"));
 		return res.ok ? next : null;
 	} catch {
 		return null;

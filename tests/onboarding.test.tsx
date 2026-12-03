@@ -54,13 +54,13 @@ function fakeFetch(settings: unknown, opts: { getOk?: boolean; putOk?: boolean }
 }
 
 describe("the steps", () => {
-	it("twelve, in the approved order, «n/12» on top", () => {
+	it("thirteen, in the approved order (the school just before «field»), «n/13» on top", () => {
 		assert.deepEqual([...ONBOARDING_STEPS], [
-			"welcome", "name", "style", "persona", "field", "level", "year", "ai", "guided", "courses", "material", "ready",
+			"welcome", "name", "style", "persona", "school", "field", "level", "year", "ai", "guided", "courses", "material", "ready",
 		]);
-		assert.equal(stepLabel("welcome"), "1/12");
-		assert.equal(stepLabel("style"), "3/12");
-		assert.equal(stepLabel("ready"), "12/12");
+		assert.equal(stepLabel("welcome"), "1/13");
+		assert.equal(stepLabel("style"), "3/13");
+		assert.equal(stepLabel("ready"), "13/13");
 	});
 
 	it("walks forward one step at a time; guided «nei» goes straight to Hjem", () => {
@@ -240,7 +240,7 @@ describe("examLine", () => {
 });
 
 describe("the views", () => {
-	it("the frame: «3/12», three of twelve bars, the title once, the picture beside", () => {
+	it("the frame: «3/13», three of thirteen bars, the title once, the picture beside", () => {
 		const html = renderToStaticMarkup(
 			<OnboardingFrame step="style" title="Velg stilen din" lead="Du kan bytte når som helst." onSkip={() => {}} footer={<button type="button">Neste</button>} picture={<p>bildet</p>}>
 				<p>innhold</p>
@@ -248,12 +248,12 @@ describe("the views", () => {
 		);
 		assert.match(html, /data-testid="onboarding"/);
 		assert.match(html, /data-step="style"/);
-		assert.match(html, />3\/12</);
+		assert.match(html, />3\/13</);
 		assert.equal((html.match(/<h1/g) ?? []).length, 1);
 		assert.match(html, />Velg stilen din</);
 		assert.match(html, /Hopp over innføringen/);
-		assert.equal((html.match(/h-\[5px\] flex-1 rounded-sm bg-primary/g) ?? []).length, 3, "three of twelve progress bars filled");
-		assert.equal((html.match(/h-\[5px\] flex-1 rounded-sm bg-border/g) ?? []).length, 9);
+		assert.equal((html.match(/h-\[5px\] flex-1 rounded-sm bg-primary/g) ?? []).length, 3, "three of thirteen progress bars filled");
+		assert.equal((html.match(/h-\[5px\] flex-1 rounded-sm bg-border/g) ?? []).length, 10);
 		assert.match(html, /data-testid="onboarding-picture"[^>]*>.*bildet/s);
 		assert.match(html, /min-\[860px\]:flex/, "the picture only from 860px");
 		assert.match(html, /class="lh-drag/, "the drag band stays");
@@ -281,7 +281,8 @@ describe("the views", () => {
 		const profile = renderToStaticMarkup(<MiniProfile name="Ingrid" personal={{ field: "Juss" }} />);
 		assert.match(profile, />Ingrid</);
 		assert.match(profile, />Juss</);
-		assert.equal((profile.match(/Ikke valgt/g) ?? []).length, 2);
+		assert.equal((profile.match(/Ikke valgt/g) ?? []).length, 3, "school, level and finish year");
+		assert.match(renderToStaticMarkup(<MiniProfile name="Ingrid" personal={{ school: "1110" }} />), />UiO</);
 		assert.match(profile, /Oppmuntrende og snill/, "absent persona = snill");
 		const home = renderToStaticMarkup(<MiniHome name="Ingrid" hour={8} course={{ code: "TTK4100", name: "Kybernetikk" }} />);
 		assert.match(home, /God morgen, Ingrid/);

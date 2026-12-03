@@ -1,7 +1,8 @@
 /**
  * CourseStore — the fs JSON adapter for courses ("fag"): one file per
  * course in data/courses/<CODE>.json, under the LH_DATA_DIR seam, plus the
- * NTNU course-list cache in data/ntnu/courses.json.
+ * NTNU course-list cache in data/ntnu/courses.json and one DBH course-list
+ * cache per school in data/schools/<institusjonskode>/courses.json.
  *
  * Same idioms as the chat adapter (sync fs, tiny records, guarded
  * filenames, tab-indented JSON, a lazy version stamp with newer-version
@@ -15,6 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { PATHS } from "../../config.ts";
+import type { DbhListCache } from "../server/dbh.ts";
 import {
 	clampMinutesPerDay,
 	isTopicStatus,
@@ -30,6 +32,7 @@ export const CURRENT_COURSE_VERSION = 1;
 const COURSES_DIR = path.join(PATHS.data, "courses");
 const NTNU_DIR = path.join(PATHS.data, "ntnu");
 const NTNU_LIST_FILE = path.join(NTNU_DIR, "courses.json");
+const SCHOOLS_DIR = path.join(PATHS.data, "schools");
 
 function courseFile(code: string): string {
 	const normalized = normalizeCourseCode(code);
@@ -67,12 +70,13 @@ function sanitizeCourse(raw: unknown): Course | null {
 			typeof s === "object" && s !== null && typeof (s as CourseSource).id === "string" && typeof (s as CourseSource).kind === "string",
 	);
 	const now = new Date().toISOString();
-	const { version: _version, ...rest } = r;
+	const { version: _version, school: _school, ...rest } = r;
 	return {
 		...(rest as unknown as Course),
 		code,
 		name: r.name,
 		custom: r.custom === true,
+		...(typeof r.school === "string" && /^\d{4}$/.test(r.school) ? { school: r.school } : {}),
 		exam,
 		minutesPerDay: clampMinutesPerDay(r.minutesPerDay),
 		sources,
@@ -156,6 +160,27 @@ function writeNtnuList(cache: NtnuListCache): void {
 	writeAtomic(NTNU_LIST_FILE, cache);
 }
 
+/** A DBH school id is four digits (institusjonskode): the only part of
+ *  the path that comes from outside. */
+function dbhListFile(school: string): string {
+	if (!/^\d{4}$/.test(school)) throw new Error(`Invalid school id: ${school}`);
+	return path.join(SCHOOLS_DIR, school, "courses.json");
+}
+
+function readDbhList(school: string): DbhListCache | null {
+	try {
+		const parsed = JSON.parse(fs.readFileSync(dbhListFile(school), "utf-8")) as Partial<DbhListCache> | null;
+		if (!parsed || typeof parsed.fetchedAt !== "string" || !Array.isArray(parsed.courses)) return null;
+		return { fetchedAt: parsed.fetchedAt, school, year: Number(parsed.year) || 0, courses: parsed.courses };
+	} catch {
+		return null;
+	}
+}
+
+function writeDbhList(cache: DbhListCache): void {
+	writeAtomic(dbhListFile(cache.school), cache);
+}
+
 export const courseStore = {
 	getCourse,
 	listCourses,
@@ -163,6 +188,8 @@ export const courseStore = {
 	deleteCourse,
 	readNtnuList,
 	writeNtnuList,
+	readDbhList,
+	writeDbhList,
 };
 
 export type CourseStore = typeof courseStore;

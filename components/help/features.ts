@@ -18,7 +18,7 @@ export const FEATURES: readonly FeatureEntry[] = [
 	{
 		id: "legg-til-fag",
 		title: "Legg til fag",
-		description: "Søk opp et NTNU-fag med fagkode eller navn.",
+		description: "Søk opp et fag ved skolen din med fagkode eller navn.",
 		keywords: ["nytt fag", "fagkode", "emne", "emnekode", "kurs", "ntnu", "add course", "legge til"],
 		action: {
 			kind: "point",

@@ -2,9 +2,12 @@
 /*
  * The Canvas login window («Hent fra Canvas» without Claude in Chrome).
  *
- * The learner logs in to NTNU Canvas with Feide in a window of its own, in a
- * persistent partition (persist:canvas) so the login lasts between
- * launches. The app never sees a password: the window is Canvas' and
+ * The learner logs in to the school's Canvas with Feide in a window of its
+ * own, in a persistent partition per Canvas address so the login lasts
+ * between launches (NTNU keeps persist:canvas, the partition from before
+ * flere skoler 03.12.2026; another school gets persist:canvas:<host>).
+ * Every request from the server names the origin; only
+ * https://<name>.instructure.com is accepted. The app never sees a password: the window is Canvas' and
  * Feide's own pages, and this process only asks Canvas' REST API whether
  * the session is logged in (/api/v1/users/self answers 200), lists courses
  * and files with that session, and downloads chosen files into the
@@ -20,8 +23,19 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { BrowserWindow, session } = require("electron");
 
-const CANVAS_ORIGIN = "https://ntnu.instructure.com";
-const PARTITION = "persist:canvas";
+const DEFAULT_ORIGIN = "https://ntnu.instructure.com";
+const ORIGIN_PATTERN = /^https:\/\/[a-z0-9-]{2,40}\.instructure\.com$/;
+
+/** The origin a request names, or null when it is no Canvas address. */
+function canvasOrigin(raw) {
+	if (raw === undefined) return DEFAULT_ORIGIN;
+	return typeof raw === "string" && ORIGIN_PATTERN.test(raw) ? raw : null;
+}
+
+/** NTNU keeps the partition its learners are already logged in with. */
+function partitionFor(origin) {
+	return origin === DEFAULT_ORIGIN ? "persist:canvas" : `persist:canvas:${new URL(origin).host}`;
+}
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 const LOGIN_POLL_MS = 2_000;
 const MAX_PAGES = 20;
@@ -35,14 +49,14 @@ function parseCanvasJson(text) {
 }
 
 /** The rel="next" URL of a Link header, on Canvas' own origin only. */
-function nextLink(header) {
+function nextLink(header, origin = DEFAULT_ORIGIN) {
 	if (!header) return null;
 	for (const part of header.split(",")) {
 		const match = /<([^>]+)>\s*;\s*rel="?next"?/.exec(part);
 		if (!match) continue;
 		try {
 			const url = new URL(match[1]);
-			return url.origin === CANVAS_ORIGIN ? url.toString() : null;
+			return url.origin === origin ? url.toString() : null;
 		} catch {
 			return null;
 		}
@@ -51,9 +65,9 @@ function nextLink(header) {
 }
 
 /** A file object from the Canvas API → what the server needs. */
-function toFile(raw, folder, moduleName) {
+function toFile(raw, folder, moduleName, origin = DEFAULT_ORIGIN) {
 	if (!raw || typeof raw !== "object" || raw.locked_for_user === true || raw.hidden_for_user === true) return null;
-	if (typeof raw.url !== "string" || !raw.url.startsWith(`${CANVAS_ORIGIN}/`)) return null;
+	if (typeof raw.url !== "string" || !raw.url.startsWith(`${origin}/`)) return null;
 	const name = typeof raw.display_name === "string" && raw.display_name.trim() ? raw.display_name : raw.filename;
 	if (typeof name !== "string" || !name.trim()) return null;
 	return {
@@ -72,6 +86,24 @@ function toFile(raw, folder, moduleName) {
  * @param {{ log: (line: string) => void, documentsDir: () => string }} deps
  */
 function createCanvas({ log, documentsDir }) {
+	const byOrigin = new Map();
+	return {
+		/** The API for one Canvas (null = not a Canvas address). */
+		forOrigin(raw) {
+			const origin = canvasOrigin(raw);
+			if (!origin) return null;
+			if (!byOrigin.has(origin)) byOrigin.set(origin, createCanvasFor(origin, { log, documentsDir }));
+			return byOrigin.get(origin);
+		},
+		cancel() {
+			for (const api of byOrigin.values()) api.cancel();
+		},
+	};
+}
+
+function createCanvasFor(origin, { log, documentsDir }) {
+	const CANVAS_ORIGIN = origin;
+	const PARTITION = partitionFor(origin);
 	let loginWindow = null;
 	let loginPromise = null;
 	let hardened = false;
@@ -119,7 +151,7 @@ function createCanvas({ log, documentsDir }) {
 			}
 			const value = parseCanvasJson(await res.text());
 			if (Array.isArray(value)) out.push(...value);
-			url = nextLink(res.headers.get("link"));
+			url = nextLink(res.headers.get("link"), CANVAS_ORIGIN);
 		}
 		return out;
 	}
@@ -220,7 +252,7 @@ function createCanvas({ log, documentsDir }) {
 		} catch { /* folders hidden: names only */ }
 		try {
 			for (const raw of await getAll(`/api/v1/courses/${id}/files?per_page=100`)) {
-				const file = toFile(raw, folders.get(raw?.folder_id), null);
+				const file = toFile(raw, folders.get(raw?.folder_id), null, CANVAS_ORIGIN);
 				if (file) out.set(file.id, file);
 			}
 		} catch (err) {
@@ -242,7 +274,7 @@ function createCanvas({ log, documentsDir }) {
 					if (fetched >= MAX_MODULE_FILES) continue;
 					fetched++;
 					try {
-						const file = toFile(await getJson(`/api/v1/courses/${id}/files/${item.content_id}`), null, typeof mod.name === "string" ? mod.name : null);
+						const file = toFile(await getJson(`/api/v1/courses/${id}/files/${item.content_id}`), null, typeof mod.name === "string" ? mod.name : null, CANVAS_ORIGIN);
 						if (file) out.set(file.id, file);
 					} catch { /* a locked or removed file */ }
 				}
@@ -316,13 +348,15 @@ function attachCanvasChild(child, canvas) {
 	const listener = async (message) => {
 		if (!message || message.channel !== "lh:canvas" || typeof message.id !== "string" || message.id.length > 100) return;
 		try {
+			const api = canvas.forOrigin(message.origin);
+			if (!api) throw new Error("Ukjent Canvas-adresse.");
 			let value;
-			if (message.op === "session") value = { loggedIn: await canvas.loggedIn() };
-			else if (message.op === "login") value = await canvas.login();
-			else if (message.op === "courses") value = await canvas.courses();
-			else if (message.op === "files") value = await canvas.files(message.courseId);
-			else if (message.op === "download" && typeof message.url === "string" && typeof message.dest === "string") value = await canvas.download(message.url, message.dest);
-			else if (message.op === "cancel") { canvas.cancel(); value = true; }
+			if (message.op === "session") value = { loggedIn: await api.loggedIn() };
+			else if (message.op === "login") value = await api.login();
+			else if (message.op === "courses") value = await api.courses();
+			else if (message.op === "files") value = await api.files(message.courseId);
+			else if (message.op === "download" && typeof message.url === "string" && typeof message.dest === "string") value = await api.download(message.url, message.dest);
+			else if (message.op === "cancel") { api.cancel(); value = true; }
 			else throw new Error("Ukjent forespørsel.");
 			send({ id: message.id, op: message.op, ok: true, value });
 		} catch (err) {
@@ -338,4 +372,4 @@ function attachCanvasChild(child, canvas) {
 	};
 }
 
-module.exports = { createCanvas, attachCanvasChild, parseCanvasJson, nextLink, toFile, publicCanvasError };
+module.exports = { createCanvas, attachCanvasChild, parseCanvasJson, nextLink, toFile, publicCanvasError, canvasOrigin, partitionFor };

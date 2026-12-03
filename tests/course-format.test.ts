@@ -185,14 +185,16 @@ describe("the course API client", () => {
 	const answer = (status: number, body: unknown) =>
 		(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
-	it("404 course_not_found and 502 ntnu_unreachable get specific, actionable lines", async () => {
+	it("404 course_not_found and 502 school_unreachable get specific, actionable lines, with the school's name", async () => {
 		const notFound = await courseApi.create({ code: "XXX9999" }, answer(404, { error: "Fant ikke emnet.", code: "course_not_found" })).catch((e) => e);
 		assert.ok(notFound instanceof CourseApiError);
 		assert.equal(notFound.status, 404);
 		assert.equal(courseErrorMessage(notFound, "XXX9999"), "Fant ikke «XXX9999» hos NTNU. Sjekk fagkoden, eller legg faget inn selv.");
-		const down = await courseApi.search("ttk", answer(502, { error: "x", code: "ntnu_unreachable" })).catch((e) => e);
+		const down = await courseApi.search("ttk", answer(502, { error: "x", code: "school_unreachable" })).catch((e) => e);
 		assert.match(courseErrorMessage(down), /Fikk ikke kontakt med NTNU/);
 		assert.match(courseErrorMessage(down), /legg faget inn selv/);
+		assert.equal(courseErrorMessage(notFound, "GRA6035", "BI"), "Fant ikke «GRA6035» hos BI. Sjekk fagkoden, eller legg faget inn selv.");
+		assert.match(courseErrorMessage(down, undefined, "UiO"), /Fikk ikke kontakt med UiO/);
 	});
 
 	it("any other failure shows the server's own Norwegian line; no body falls back to a plain one", async () => {

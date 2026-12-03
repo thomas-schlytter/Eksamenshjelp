@@ -72,6 +72,9 @@ export interface PersonalSettings {
 	level?: string;
 	/** One of FINISH_YEARS. */
 	finishYear?: string;
+	/** The school: a DBH institusjonskode from src/core/schools.ts.
+	 *  Absent = NTNU (flere skoler, Thomas 03.12.2026). */
+	school?: string;
 }
 
 export function isPersonaId(v: unknown): v is PersonaId {

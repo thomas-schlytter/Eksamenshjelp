@@ -13,6 +13,7 @@
  * small chat preview of Læreren's answer in the chosen voice.
  */
 
+import { SCHOOLS, schoolOf } from "@/src/core";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { GraduationCapIcon, HeartIcon, PencilIcon, ScaleIcon, SmileIcon, TargetIcon } from "lucide-react";
 import {
@@ -45,7 +46,7 @@ export const PREVIEW_QUESTION = "Jeg fikk feil på 2b igjen.";
 /** Shown as Læreren's answer while «Annet» has no text yet. */
 export const PREVIEW_CUSTOM_HINT = "Skriv hvordan du vil ha det, så svarer Læreren slik.";
 
-type StringField = "name" | "customPersona" | "field" | "level" | "finishYear";
+type StringField = "name" | "customPersona" | "field" | "level" | "finishYear" | "school";
 
 /** The section with one string field set — or removed when empty
  *  (absent = unset, the replace-whole discipline). Pure; exported for tests. */
@@ -201,6 +202,7 @@ export function PersonalSection({
 			</SettingsGroup>
 
 			<SettingsGroup label="Studiene dine" testid="personal-studies">
+				<SchoolSelect value={schoolOf(current).id} onChange={(v) => save(withPersonalField(latest.current, "school", v))} />
 				<StudySelect label="Hva studerer du?" testid="select-personal-field" value={current.field} options={STUDY_FIELDS}
 					onChange={(v) => save(withPersonalField(latest.current, "field", v))} />
 				<StudySelect label="Nivå" testid="select-personal-level" value={current.level} options={STUDY_LEVELS}
@@ -216,6 +218,27 @@ export function PersonalSection({
 }
 
 /** One study question: label above, «Ikke valgt» = unset. */
+/** «Skole»: the ten with full support first, then every other school in
+ *  DBH. Absent in settings = NTNU, so there is no «Ikke valgt». */
+function SchoolSelect({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+	const featured = SCHOOLS.filter((s) => s.featured);
+	const others = SCHOOLS.filter((s) => !s.featured);
+	return (
+		<div className="flex flex-col items-start gap-1">
+			<span className="font-prose text-(length:--lh-prose-size)">Skole</span>
+			<ThinSelect value={value} ariaLabel="Skole" testid="select-personal-school" onChange={onChange}>
+				<optgroup label="Full støtte">
+					{featured.map((s) => <option key={s.id} value={s.id}>{s.short} · {s.name}</option>)}
+				</optgroup>
+				<optgroup label="Andre skoler">
+					{others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+				</optgroup>
+			</ThinSelect>
+			<span className="font-ui text-xs text-muted-foreground">Fagsøket og emnesidene hentes fra skolen du velger. Fagene du alt har lagt til, beholder skolen sin.</span>
+		</div>
+	);
+}
+
 function StudySelect({
 	label,
 	testid,

@@ -11,6 +11,8 @@
  * No AI at all → `no-ai`; Canvas outside the app without Claude → `no-browser`.
  */
 
+import { settingsStore } from "../../store/settings.ts";
+import { schoolOf, type School } from "../../core/schools.ts";
 import {
 	COURSE_MATERIAL_HEADER,
 	parseMaterialRequest,
@@ -33,12 +35,15 @@ import { runWebJob } from "./web.ts";
 /** Seams: what the machine offers right now. Tests replace them. */
 export const courseMaterialSeams: {
 	claude: () => boolean;
-	canvasWindow: () => CanvasClient | null;
+	canvasWindow: (origin: string) => CanvasClient | null;
+	/** The learner's school (Innstillinger → Om deg). */
+	school: () => School;
 	engine: (purpose: "select" | "web") => PiEngine | undefined;
 	search: () => SearchProvider | null;
 } = {
 	claude: claudeCodeAvailable,
-	canvasWindow: () => (canvasBridgeAvailable() ? desktopCanvasClient : null),
+	canvasWindow: (origin) => (canvasBridgeAvailable() ? desktopCanvasClient(origin) : null),
+	school: () => schoolOf(settingsStore.readSettings()?.personal),
 	engine: (purpose) => backgroundEngine(purpose === "web" ? "researcher" : "extractor"),
 	search: searchProvider,
 };
@@ -56,12 +61,15 @@ export function startMaterialFetch(source: CourseMaterialSource, courses: readon
 	}
 	const claude = courseMaterialSeams.claude();
 	if (source === "canvas") {
-		const window = courseMaterialSeams.canvasWindow();
+		const school = courseMaterialSeams.school();
+		const origin = school.canvasOrigin;
+		if (!origin) return refusal("no-canvas", `Appen kjenner ikke Canvas-adressen til ${school.short} ennå. Legg til filer og mapper fra Canvas selv.`);
+		const window = courseMaterialSeams.canvasWindow(origin);
 		const engine = claude ? undefined : courseMaterialSeams.engine("select");
 		if (!claude && !engine) return refusal("no-ai", "Koble til Claude eller ChatGPT først, så kan AI-en hente fra Canvas.");
 		if (!claude && !window) return refusal("no-browser", "Canvas-henting virker bare i appen.");
 		const job = createJob(source, courses);
-		void runCanvasJob(job, { claude, window, engine: () => courseMaterialSeams.engine("select") });
+		void runCanvasJob(job, { claude, window, engine: () => courseMaterialSeams.engine("select"), school, origin });
 		return { jobId: job.id };
 	}
 	if (!claude && !courseMaterialSeams.engine("web")) return refusal("no-ai", "Koble til Claude eller ChatGPT først, så kan AI-en søke på nettet.");

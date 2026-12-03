@@ -383,7 +383,8 @@ export function SettingsDialogBody({
 									<PersonalSection
 										personal={record.personal}
 										onSectionChange={(next: PersonalSettings) =>
-											void write("personal", next)
+											// Texts that name the school (useLearnerSchool) reload once it is saved.
+											void write("personal", next).then(() => window.dispatchEvent(new Event("lh:personal-changed")))
 										}
 									/>
 								</SettingsSection>

@@ -15,7 +15,7 @@
   <a href="#bygger-på-learnharness">Opphav</a>
 </p>
 
-Eksamenshjelp er en gratis app for NTNU-studenter som vil øve med AI på samme måte som på eksamen. Du får oppgaver i eksamensform med figurer, hint bare når du ber om det, og prøveeksamener som rettes med poeng og karakter. Appen bruker Claude- eller ChatGPT-abonnementet du allerede har. Alt er på norsk.
+Eksamenshjelp er en gratis app for studenter ved norske universiteter og høyskoler som vil øve med AI på samme måte som på eksamen. Du får oppgaver i eksamensform med figurer, hint bare når du ber om det, og prøveeksamener som rettes med poeng og karakter. Appen bruker Claude- eller ChatGPT-abonnementet du allerede har. Alt er på norsk.
 
 Laget av [Thomas Schlytter-Henrichsen](https://www.linkedin.com/in/thomas-schlytter-henrichsen-0b4182296/), basert på [LearnHarness](https://github.com/amosblomqvist/learnharness).
 
@@ -37,7 +37,7 @@ Appen er ikke signert hos Apple eller Microsoft. Kommer det en ny versjon, viser
 
 **Oppgaver som på eksamen.** Figuren står i oppgaveteksten før du begynner. Står du fast, trykker du **Hint**, og hintene blir gradvis tydeligere. Du kan også spørre agenten uten at oppgaven forsvinner, og legge inn besvarelsen din som bilde eller PDF.
 
-**Prøveeksamen.** Agenten lager en PDF i samme form som tidligere eksamener. Du svarer på papir eller i appen og får poeng per oppgave og karakter etter NTNU-skalaen. Planen justeres etter resultatet. Med «Hard mode» leveres besvarelsen automatisk når tiden er ute, som på ekte eksamen.
+**Prøveeksamen.** Agenten lager en PDF i samme form som tidligere eksamener. Du svarer på papir eller i appen og får poeng per oppgave og bokstavkarakter. Karakteren settes etter skalaen i fagets eget materiale; finnes ingen, brukes NTNUs anbefalte prosentskala som veiledning. Planen justeres etter resultatet. Med «Hard mode» leveres besvarelsen automatisk når tiden er ute, som på ekte eksamen.
 
 **Avslutt økt.** Trykk **Avslutt økt** når du er ferdig. Du velger mellom en kort oppsummering med quiz (3–10 spørsmål, etter hvor mye du har gått gjennom) eller å bare avslutte. Temaene på fagsiden oppdateres.
 
@@ -57,7 +57,7 @@ Eksamenshjelp tømmer ikke abonnementet. Faste deler av samtalen gjenbrukes fra 
 
 - **Lokalt.** Fag, chatter, kunnskapskart og innstillinger ligger på maskinen din. Fagmappene ligger i `~/Documents/Eksamenshjelp/<FAGKODE>/`, og appen følger med på dem.
 - **Ingen konto.** Eksamenshjelp har ingen egen konto og ingen innebygd AI-tjeneste. Du kobler til Claude eller ChatGPT selv.
-- **Eksterne tjenester.** Modellene kjører hos Anthropic eller OpenAI. Appen henter emneinformasjon fra NTNUs emnesider. Diktering (Deepgram) og nettsøk er valgfritt og bruker egne nøkler.
+- **Eksterne tjenester.** Modellene kjører hos Anthropic eller OpenAI. Appen henter fagkoder fra den åpne nasjonale emnelisten (DBH) og emneinformasjon fra skolenes åpne emnesider. Ved andre skoler enn NTNU leser AI-modellen du har koblet til, emnesiden. Diktering (Deepgram) og nettsøk er valgfritt og bruker egne nøkler.
 - **Innsyn.** Instruksene til agentene kan leses og redigeres i appen, og kildekoden er åpen.
 
 Har du brukt LearnHarness før, kan du ta med øktene og kunnskapskartet under **Innstillinger → Generelt → Importer fra LearnHarness**. Importen legger bare til og tar sikkerhetskopi først.

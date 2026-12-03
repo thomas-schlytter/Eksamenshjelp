@@ -13,7 +13,7 @@
 	],
 	"homepage": "https://github.com/thomas-schlytter/Eksamenshjelp",
 	"desktopName": "learnharness.desktop",
-	"description": "Eksamensrettet AI-hjelp for NTNU-studenter: adaptiv læring, øving og et varig kunnskapskart.",
+	"description": "Eksamensrettet AI-hjelp for studenter ved norske universiteter og høyskoler: adaptiv læring, øving og et varig kunnskapskart.",
 	"type": "module",
 	"private": true,
 	"main": "electron/main.cjs",

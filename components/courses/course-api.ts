@@ -23,13 +23,13 @@ const OFFLINE = "Fikk ikke kontakt med appen. Sjekk at den kjører, og prøv igj
 
 /** The message a student sees. Known codes get specific, actionable help;
  *  everything else shows the server's own (Norwegian) line. */
-export function courseErrorMessage(err: unknown, code?: string): string {
+export function courseErrorMessage(err: unknown, code?: string, schoolShort = "NTNU"): string {
 	if (err instanceof CourseApiError) {
 		if (err.code === "course_not_found") {
-			return `Fant ikke ${code ? `«${code}»` : "faget"} hos NTNU. Sjekk fagkoden, eller legg faget inn selv.`;
+			return `Fant ikke ${code ? `«${code}»` : "faget"} hos ${schoolShort}. Sjekk fagkoden, eller legg faget inn selv.`;
 		}
-		if (err.code === "ntnu_unreachable") {
-			return "Fikk ikke kontakt med NTNU akkurat nå. Sjekk nettet og prøv igjen, eller legg faget inn selv.";
+		if (err.code === "school_unreachable") {
+			return `Fikk ikke kontakt med ${schoolShort} akkurat nå. Sjekk nettet og prøv igjen, eller legg faget inn selv.`;
 		}
 		return err.message || FALLBACK;
 	}

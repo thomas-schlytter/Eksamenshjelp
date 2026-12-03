@@ -71,7 +71,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		category: "komme-i-gang",
 		question: "Må jeg lage en konto eller logge inn?",
 		answer: [
-			"Nei. Appen har ingen Eksamenshjelp-konto og ingen innlogging. Du logger heller ikke inn med NTNU-brukeren din.",
+			"Nei. Appen har ingen Eksamenshjelp-konto og ingen innlogging. Du logger heller ikke inn med skolebrukeren din, bortsett fra i Canvas-vinduet når du selv velger å hente fra Canvas.",
 			"Det eneste du kobler til, er AI-leverandøren du vil bruke. Det gjør du i innstillingene.",
 		],
 		keywords: ["konto", "logge inn", "innlogging", "bruker", "feide", "registrere", "passord", "login"],
@@ -107,7 +107,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		id: "legge-til-fag",
 		category: "fag-og-kontekst",
 		question: "Hvordan legger jeg til et fag?",
-		answer: ["Du legger til fag fra Hjem. Appen henter informasjonen om faget fra NTNUs åpne emnesider."],
+		answer: ["Du legger til fag fra Hjem. Appen søker i fagene ved skolen du har valgt, og henter informasjonen om faget fra skolens åpne emneside."],
 		steps: [
 			"Gå til Hjem.",
 			"Trykk «Legg til fag».",
@@ -133,8 +133,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		category: "fag-og-kontekst",
 		question: "Appen finner ikke faget mitt. Hva gjør jeg?",
 		answer: [
-			"Sjekk først at fagkoden er skrevet riktig. Finnes ikke faget på NTNUs emnesider, kan du legge det inn manuelt med fagkode og navn.",
-			"Et manuelt fag har ingen informasjon fra NTNU, så legg inn eksamensdatoen selv, og legg gjerne til egen kontekst slik at appen har noe å jobbe med.",
+			"Sjekk først at fagkoden er skrevet riktig. Sjekk også at riktig skole er valgt under Innstillinger → Om deg. Finnes ikke faget hos skolen, kan du legge det inn manuelt med fagkode og navn.",
+			"Et manuelt fag har ingen informasjon fra skolen, så legg inn eksamensdatoen selv, og legg gjerne til egen kontekst slik at appen har noe å jobbe med.",
 		],
 		keywords: ["finner ikke", "ukjent fag", "manuelt", "egendefinert", "ikke funnet", "annet universitet", "fag mangler"],
 		actions: [{ label: "Slik legger du inn egen kontekst", action: { kind: "tour", id: "egen-kontekst" } }],
@@ -144,10 +144,21 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		category: "fag-og-kontekst",
 		question: "Hva henter appen selv om faget?",
 		answer: [
-			"Appen leser NTNUs åpne emneside for faget: navn, studiepoeng, faglig innhold, læringsutbytte og opplysninger om eksamen, som dato og eksamensform når NTNU har lagt det ut.",
+			"Fagkode, navn og studiepoeng kommer fra den nasjonale emnelisten (DBH). Ved NTNU leser appen den åpne emnesiden selv: faglig innhold, læringsutbytte og eksamen, som dato og eksamensform når NTNU har lagt det ut.",
+			"Ved andre skoler finner appen emnesiden og lar AI-en lese den. AI-en kan bomme, så sjekk eksamensdatoen og eksamensformen mot emnesiden. En eksamensdato tas bare med når den faktisk står på siden.",
 			"Appen henter ikke noe som krever innlogging. Forelesningsnotater, øvinger og tidligere eksamener må du legge inn selv.",
 		],
-		keywords: ["ntnu", "emneside", "henter", "automatisk", "læringsutbytte", "faglig innhold", "eksamensdato", "emnebeskrivelse"],
+		keywords: ["ntnu", "emneside", "henter", "automatisk", "læringsutbytte", "faglig innhold", "eksamensdato", "emnebeskrivelse", "dbh"],
+	},
+	{
+		id: "hvilke-skoler",
+		category: "fag-og-kontekst",
+		question: "Hvilke skoler virker appen med?",
+		answer: [
+			"Alle universiteter og høyskoler i den nasjonale emnelisten (DBH). Du velger skole i innføringen eller under Innstillinger → Om deg.",
+			"NTNU, UiO, UiB, BI, OsloMet, UiT, NHH, NMBU, UiA og USN har full støtte: appen kjenner emnesidene og Canvas-adressen deres. Ved de andre skolene søker appen i fagene og leter etter emnesiden, men «Hent fra Canvas» er ikke med ennå.",
+		],
+		keywords: ["skole", "universitet", "høyskole", "uio", "uib", "bi", "oslomet", "uit", "nhh", "nmbu", "uia", "usn", "bytte skole"],
 	},
 	{
 		id: "hva-er-kontekst",
@@ -261,7 +272,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		category: "eksamensmodus",
 		question: "Eksamensdatoen er feil eller mangler. Hvordan retter jeg den?",
 		answer: [
-			"Åpne faget og rett datoen i feltet for eksamensdato. Datoen du setter selv, gjelder foran den som hentes fra NTNU, og blir ikke overskrevet om fagdataene hentes på nytt.",
+			"Åpne faget og rett datoen i feltet for eksamensdato. Datoen du setter selv, gjelder foran den som hentes fra skolen, og blir ikke overskrevet om fagdataene hentes på nytt.",
 		],
 		keywords: ["eksamensdato", "dato", "feil dato", "endre dato", "mangler dato", "konte", "utsatt eksamen"],
 	},
@@ -616,7 +627,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		question: "Hva sendes ut av maskinen min?",
 		answer: [
 			"Lokal lagring betyr ikke at alt skjer lokalt. Når agenten jobber, sendes det den trenger til AI-leverandøren du har valgt: det du skriver, og de delene av konteksten som er relevante for oppgaven.",
-			"Bruker du diktering, sendes lyden til Deepgram. Bruker du nettsøk, sendes søkene til Tavily eller Brave Search. Fagdata hentes fra NTNUs åpne emnesider.",
+			"Bruker du diktering, sendes lyden til Deepgram. Bruker du nettsøk, sendes søkene til Tavily eller Brave Search. Fagdata hentes fra den åpne nasjonale emnelisten (DBH) og skolenes åpne emnesider.",
 			"Vil du at ingenting skal forlate maskinen, må du bruke en lokal modell og la være å bruke diktering og nettsøk.",
 		],
 		keywords: ["sendes", "deles", "leverandør", "personvern", "tredjepart", "deepgram", "tavily", "brave", "offline", "privat"],
@@ -686,9 +697,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 	{
 		id: "ntnu-utilgjengelig",
 		category: "feilsoking",
-		question: "Appen får ikke hentet faget fra NTNU.",
+		question: "Appen får ikke hentet faget fra skolen.",
 		answer: [
-			"Da er enten nettforbindelsen din nede, eller NTNUs nettsider er utilgjengelige akkurat nå. Prøv igjen om litt.",
+			"Da er enten nettforbindelsen din nede, eller skolens nettsider eller den nasjonale emnelisten er utilgjengelige akkurat nå. Prøv igjen om litt.",
 			"Haster det, kan du legge inn faget manuelt med fagkode og navn, og sette eksamensdatoen selv.",
 		],
 		keywords: ["ntnu", "henter ikke", "nettfeil", "utilgjengelig", "feil ved henting", "ingen forbindelse", "offline"],

@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { schoolById } from "../../core/schools.ts";
 import { Type, type Static } from "typebox";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -53,7 +54,7 @@ const partSchema = Type.Object({
 	figureSvg: Type.Optional(Type.String({ description: "Optional figure for this part: one complete <svg>…</svg> with a viewBox, black on white, labels in the figure." })),
 	options: Type.Optional(Type.Array(optionSchema, { description: "Present only for a multiple-choice part: 2–8 options." })),
 	correctOption: Type.Optional(Type.String({ description: "HIDDEN KEY — the correct option's id (multiple choice only)." })),
-	solution: Type.String({ description: "HIDDEN KEY — the full løsningsforslag in Norwegian: the working and the final answer, as an NTNU solution sheet writes it." }),
+	solution: Type.String({ description: "HIDDEN KEY — the full løsningsforslag in Norwegian: the working and the final answer, as the school's own solution sheets write it." }),
 	rubric: Type.String({ description: "HIDDEN KEY — the retteveiledning in Norwegian: what earns the points, partial credit, typical errors and what they cost." }),
 });
 
@@ -94,7 +95,7 @@ export const mockExamSubmitSchema = Type.Object({
 
 type Submission = Static<typeof mockExamSubmitSchema>;
 
-export const MOCK_EXAM_MAKER_INSTRUCTIONS = `You are an exam author for one NTNU course. You write ONE mock exam (prøveeksamen) that a student cannot tell apart from the real exam's form: same cover, same numbering, same weighting style, same share of multiple choice, same kinds of tasks, same length for the same duration, in Norwegian bokmål. You never see the student's lessons; the course facts and the student's topic status below are everything you know about him.
+export const MOCK_EXAM_MAKER_INSTRUCTIONS = `You are an exam author for one course at a Norwegian university or university college (the school is named below). You write ONE mock exam (prøveeksamen) that a student cannot tell apart from the real exam's form: same cover, same numbering, same weighting style, same share of multiple choice, same kinds of tasks, same length for the same duration, in Norwegian bokmål. You never see the student's lessons; the course facts and the student's topic status below are everything you know about him.
 
 ## 1. Read the past exams first
 
@@ -162,14 +163,14 @@ Math renders with KaTeX, in the app and on the printed paper. Inline: $…$. Dis
 
 ## 4. The key (hidden from the student until the paper is graded)
 
-For every part: the full løsningsforslag (working and final answer, as an NTNU solution sheet writes it) and a retteveiledning (what earns full points, what earns partial credit, typical errors and their cost). For multiple choice, correctOption. Before you submit, solve every task yourself from the task text alone and check every number: a task with a wrong key or a missing given is worse than no task.
+For every part: the full løsningsforslag (working and final answer, as the school's own solution sheets write it) and a retteveiledning (what earns full points, what earns partial credit, typical errors and their cost). For multiple choice, correctOption. Before you submit, solve every task yourself from the task text alone and check every number: a task with a wrong key or a missing given is worse than no task.
 
 ## 5. Submit
 
 Call submit_mock_exam exactly once with the whole paper. List the files you read in basedOn. Set gradeScale only when the material states the percent limits per grade (cite where); otherwise leave it out. If the submission is refused, fix exactly what the message says and submit again.`;
 
 export interface MockExamMakerInput {
-	course: Pick<Course, "code" | "name" | "exam" | "sources" | "topics" | "content" | "learningOutcome">;
+	course: Pick<Course, "code" | "name" | "school" | "exam" | "sources" | "topics" | "content" | "learningOutcome">;
 	/** What the learner asked for, if anything. */
 	focus?: string;
 	/** The difficulty; absent = "exam". */
@@ -200,6 +201,7 @@ export function mockExamMakerPrompt(input: MockExamMakerInput): string {
 	const exam = course.exam;
 	const lines: string[] = [
 		`Course: ${course.code} ${course.name}`,
+		`School: ${schoolById(course.school).name}`,
 		`Today: ${input.today}`,
 		`Exam facts on record: ${[
 			exam.date ? `date ${exam.date}` : "date not set",
@@ -217,7 +219,7 @@ export function mockExamMakerPrompt(input: MockExamMakerInput): string {
 	for (const s of course.sources) {
 		if (s.kind === "file" || s.kind === "folder") lines.push(`- ${s.kind === "folder" ? "Folder" : "File"}, ${s.title}: ${s.path}`);
 		else if (s.kind === "note") lines.push(`- Note, ${s.title}: ${(s.text ?? "").slice(0, 2_000)}`);
-		else if (s.url) lines.push(`- ${s.kind === "ntnu" ? "NTNU course page" : `Link, ${s.title}`}: ${s.url}`);
+		else if (s.url) lines.push(`- ${s.kind === "ntnu" || s.kind === "coursepage" ? "Course page" : `Link, ${s.title}`}: ${s.url}`);
 	}
 	lines.push("", "Topics (id — title — exam relevance 1-3 — the student's status):");
 	if (course.topics.length === 0) lines.push("- (no topic list; leave topicIds out)");

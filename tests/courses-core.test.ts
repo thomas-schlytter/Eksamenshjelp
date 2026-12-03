@@ -60,11 +60,14 @@ function course(overrides: Partial<Course> = {}): Course {
 }
 
 describe("course rules", () => {
-	it("normalizes course codes: upper case, trimmed, 2–12 of A–Å, digits and hyphen", () => {
+	it("normalizes course codes: upper case, trimmed, 2–12 of A–Å, digits and hyphen; BI's one space", () => {
 		assert.equal(normalizeCourseCode(" ttk4100 "), "TTK4100");
 		assert.equal(normalizeCourseCode("øko-1001"), "ØKO-1001");
 		assert.equal(normalizeCourseCode("A"), null);
-		assert.equal(normalizeCourseCode("TTK 4100"), null);
+		assert.equal(normalizeCourseCode("TTK 4100"), "TTK4100", "the space BI writes between letters and digits");
+		assert.equal(normalizeCourseCode("gra 6035"), "GRA6035");
+		assert.equal(normalizeCourseCode("not a code"), null, "any other space is no code");
+		assert.equal(normalizeCourseCode("Notater 2023"), null);
 		assert.equal(normalizeCourseCode("../etc/passwd"), null);
 		assert.equal(normalizeCourseCode("ABCDEFGHIJKLM"), null);
 		assert.equal(normalizeCourseCode(4100), null);
@@ -209,7 +212,8 @@ describe("the course-context marker", () => {
 		assert.ok(text.includes("- [blokkdiagram] Blokkdiagram (relevance 2): not mapped yet"));
 		assert.ok(text.includes("Focus topic for this session: [pid-regulator] PID-regulator. Velge og stille inn P, I og D."));
 		assert.ok(text.includes("Mode: LEARN."));
-		assert.ok(text.includes("- Official NTNU course page: https://www.ntnu.no/studier/emner/TTK4100"));
+		assert.ok(text.includes("- Official course page: https://www.ntnu.no/studier/emner/TTK4100"));
+		assert.ok(text.includes("The learner studies at Norges teknisk-naturvitenskapelige universitet"), "a course without a school is NTNU's");
 		assert.ok(text.includes("- Folder, Eksamener (12 readable files): /Users/test/TTK4100/eksamener"));
 		assert.ok(text.includes("- File, kompendium.pdf: /Users/test/TTK4100/kompendium.pdf"));
 		assert.ok(text.includes("- Link, Øvinger: https://example.org/ovinger"));

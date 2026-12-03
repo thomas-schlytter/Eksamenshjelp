@@ -21,8 +21,8 @@ import { saveFromUrl } from "./download.ts";
 import { courseFolderFor, folderFiles, materialRoot } from "./folders.ts";
 import { addLine, finishJob, type MaterialJob } from "./jobs.ts";
 import type { PromptCourse } from "./prompts.ts";
+import { coursePageUrlFor, schoolById } from "../../core/schools.ts";
 
-const COURSE_PAGE_URL = "https://www.ntnu.no/studier/emner/";
 
 /** The job's courses with their folders (created when missing). Null when
  *  a folder cannot be made: the job fails with a message. */
@@ -32,12 +32,14 @@ export function prepareCourses(codes: readonly string[]): PromptCourse[] | null 
 		const folder = courseFolderFor(code);
 		if (!folder) return null;
 		const course = courseStore.getCourse(code);
+		const school = schoolById(course?.school);
 		out.push({
 			code,
 			name: course?.name ?? "",
 			folder,
 			existing: [...folderFiles(folder).keys()].sort((a, b) => a.localeCompare(b)),
-			url: course?.url || `${COURSE_PAGE_URL}${encodeURIComponent(code)}`,
+			url: course?.url || coursePageUrlFor(school, code) || "",
+			school,
 		});
 	}
 	return out;

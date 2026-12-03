@@ -139,7 +139,7 @@ describe("POST /api/courses", () => {
 		assert.equal(ntnu.pageCalls, 1);
 	});
 
-	it("an unknown code is 404 course_not_found; an outage is 502 ntnu_unreachable; both in Norwegian", async () => {
+	it("an unknown code is 404 course_not_found; an outage is 502 school_unreachable; both in Norwegian", async () => {
 		const missing = await coursesRoute.POST(req("POST", { code: "XYZ9999" }));
 		assert.equal(missing.status, 404);
 		const missingBody = await read(missing);
@@ -149,7 +149,7 @@ describe("POST /api/courses", () => {
 		const down = await coursesRoute.POST(req("POST", { code: "TTK4100" }));
 		assert.equal(down.status, 502);
 		const downBody = await read(down);
-		assert.equal(downBody.code, "ntnu_unreachable");
+		assert.equal(downBody.code, "school_unreachable");
 		assert.match(downBody.error!, /legg inn faget manuelt/);
 		assert.ok(!fs.existsSync(path.join(TMP, "data", "courses", "TTK4100.json")), "nothing is saved on failure");
 	});
@@ -209,7 +209,7 @@ describe("GET /api/courses, /search and /[code]", () => {
 		const byName = await searchRoute.GET(req("GET", undefined, "http://test/api/courses/search?q=kybernetikk"));
 		assert.equal(byName.status, 502);
 		const body = (await byName.json()) as { hits: unknown[]; code: string; error: string };
-		assert.equal(body.code, "ntnu_unreachable");
+		assert.equal(body.code, "school_unreachable");
 		assert.deepEqual(body.hits, []);
 	});
 
@@ -279,7 +279,7 @@ describe("PATCH, refresh and DELETE", () => {
 		ntnu.down = true;
 		const res = await refreshRoute.POST(req("POST"), at("TTK4100"));
 		assert.equal(res.status, 502);
-		assert.equal((await read(res)).code, "ntnu_unreachable");
+		assert.equal((await read(res)).code, "school_unreachable");
 		assert.equal((await read(await courseRoute.GET(req("GET"), at("TTK4100")))).course.name, "Kybernetikk, introduksjon");
 	});
 

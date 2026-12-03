@@ -1,8 +1,8 @@
 /**
  * «Hent fra Canvas». Two ways, tried in this order:
  *
- * 1. Claude Code with Claude in Chrome: `claude -p --chrome` opens NTNU
- *    Canvas in a new tab of the learner's own Chrome (already logged in),
+ * 1. Claude Code with Claude in Chrome: `claude -p --chrome` opens the
+ *    school's Canvas (src/core/schools.ts) in a new tab of the learner's own Chrome (already logged in),
  *    reads Canvas' REST API from the page and names each file in a LAST_NED
  *    line; the app downloads it (the file URL's verifier works without a
  *    login), Claude gets no shell and no files. The
@@ -15,9 +15,9 @@
  *    (or the name heuristic), and the shell downloads into the fagmappe.
  */
 
+import type { School } from "../../core/schools.ts";
 import * as path from "node:path";
 import {
-	CANVAS_ORIGIN,
 	extensionOf,
 	failureMarkerReason,
 	matchCanvasCourses,
@@ -53,6 +53,9 @@ export interface CanvasJobDeps {
 	window: CanvasClient | null;
 	/** The cheap background model that picks files, if any. */
 	engine: () => PiEngine | undefined;
+	/** The learner's school and its Canvas («https://uio.instructure.com»). */
+	school: Pick<School, "short">;
+	origin: string;
 }
 
 type ClaudeAttempt = { kind: "done"; note?: string } | { kind: "fallback"; why: string } | { kind: "failed"; message: string };
@@ -69,10 +72,10 @@ export function canvasClaudeArgs(prompt: string): string[] {
 	];
 }
 
-async function viaClaude(job: MaterialJob, courses: PromptCourse[]): Promise<ClaudeAttempt> {
+async function viaClaude(job: MaterialJob, courses: PromptCourse[], deps: CanvasJobDeps): Promise<ClaudeAttempt> {
 	addLine(job, "Starter Claude i Chrome …");
 	const { outcome, markers } = await runClaudeForJob(job, courses, {
-		args: canvasClaudeArgs(canvasClaudePrompt(courses)),
+		args: canvasClaudeArgs(canvasClaudePrompt(courses, deps.school, deps.origin)),
 		timeoutMs: CLAUDE_TIMEOUT_MS,
 		chrome: true,
 		pdfOnly: false,
@@ -95,23 +98,23 @@ async function viaClaude(job: MaterialJob, courses: PromptCourse[]): Promise<Cla
 	return { kind: "fallback", why: claudeProblem(outcome) };
 }
 
-function usable(file: CanvasFile): boolean {
+function usable(file: CanvasFile, origin: string): boolean {
 	return (
 		isSupportedSourceFile(file.name) &&
 		(file.size === null || file.size <= MAX_FILE_BYTES) &&
-		file.url.startsWith(`${CANVAS_ORIGIN}/`)
+		file.url.startsWith(`${origin}/`)
 	);
 }
 
 /** The course's files across its Canvas rooms, without repeats. */
-async function courseFiles(client: CanvasClient, rooms: readonly CanvasCourse[]): Promise<{ files: CanvasFile[]; hidden: boolean }> {
+async function courseFiles(client: CanvasClient, rooms: readonly CanvasCourse[], origin: string): Promise<{ files: CanvasFile[]; hidden: boolean }> {
 	const byKey = new Map<string, CanvasFile>();
 	let hidden = false;
 	for (const room of rooms) {
 		const listed = await client.files(room.id);
 		if (listed.filesTab === "hidden") hidden = true;
 		for (const file of listed.files) {
-			if (!usable(file)) continue;
+			if (!usable(file, origin)) continue;
 			const key = `${file.name.toLowerCase()}\u0000${file.size ?? "?"}`;
 			if (!byKey.has(key)) byKey.set(key, file);
 		}
@@ -145,7 +148,7 @@ async function viaWindow(job: MaterialJob, courses: PromptCourse[], deps: Canvas
 		}
 		addLine(job, `Fant faget ${course.code}`);
 		addLine(job, `Ser etter filer i ${course.code} …`);
-		const { files, hidden } = await courseFiles(client, matches);
+		const { files, hidden } = await courseFiles(client, matches, deps.origin);
 		if (files.length === 0) {
 			addLine(job, hidden ? `${course.code} har ingen filer du kan se i Canvas` : `Fant ingen filer i ${course.code}`);
 			continue;
@@ -191,7 +194,7 @@ export async function runCanvasJob(job: MaterialJob, deps: CanvasJobDeps): Promi
 		if (!courses) return failJob(job, FOLDER_PROBLEM);
 		let why: string | null = null;
 		if (deps.claude) {
-			const attempt = await viaClaude(job, courses);
+			const attempt = await viaClaude(job, courses, deps);
 			if (attempt.kind === "done") return completeJob(job, attempt.note);
 			if (attempt.kind === "failed") return failJob(job, attempt.message);
 			why = attempt.why;

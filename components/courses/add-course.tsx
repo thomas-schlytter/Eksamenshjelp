@@ -8,20 +8,26 @@ import { cn } from "@/lib/utils";
 import { courseApi, CourseApiError, courseErrorMessage } from "./course-api";
 import { formatExamDate } from "./course-format";
 import { normalizeCourseCode, type Course, type CourseSearchHit } from "./course-types";
+import { isNtnu, schoolOf, type School } from "@/src/core";
+import { useLearnerSchool } from "./use-school";
 
 const DEBOUNCE_MS = 250;
 const MIN_QUERY = 2;
 
-/** One line under a hit: the next exam date NTNU lists, if any. */
-export function hitExamLine(hit: Pick<CourseSearchHit, "examDates">): string {
+/** One line under a hit: the next exam date NTNU lists, if any. Other
+ *  schools' lists (DBH) have no dates: the credits instead, and the date
+ *  comes from the course page once the fag is added. */
+export function hitExamLine(hit: Pick<CourseSearchHit, "examDates" | "credits">, school: School = schoolOf(undefined)): string {
+	if (!isNtnu(school)) return hit.credits ? `${hit.credits} studiepoeng` : "";
 	const dates = hit.examDates.map(formatExamDate).filter(Boolean);
 	if (dates.length === 0) return "Ingen eksamensdato hos NTNU ennå";
 	return dates.length === 1 ? `Eksamen ${dates[0]}` : `Eksamen ${dates[0]} (+${dates.length - 1} til)`;
 }
 
 /** The result list, pure (props in, markup out) for the render pins. */
-export function CourseHitList({ id, hits, activeIndex, onPick, onHover, busyCode }: {
+export function CourseHitList({ id, hits, activeIndex, onPick, onHover, busyCode, school = schoolOf(undefined) }: {
 	id: string;
+	school?: School;
 	hits: readonly CourseSearchHit[];
 	activeIndex: number;
 	onPick: (hit: CourseSearchHit) => void;
@@ -30,7 +36,7 @@ export function CourseHitList({ id, hits, activeIndex, onPick, onHover, busyCode
 	busyCode?: string | null;
 }) {
 	return (
-		<ul id={id} role="listbox" aria-label="Treff hos NTNU" className="max-h-72 overflow-y-auto p-1">
+		<ul id={id} role="listbox" aria-label={`Treff hos ${school.short}`} className="max-h-72 overflow-y-auto p-1">
 			{hits.map((hit, index) => (
 				<li
 					key={hit.code}
@@ -55,7 +61,7 @@ export function CourseHitList({ id, hits, activeIndex, onPick, onHover, busyCode
 					<span className="min-w-0 flex-1">
 						<span className="block truncate font-ui text-sm">{hit.name}</span>
 						<span className="block truncate font-ui text-xs text-muted-foreground">
-							{hitExamLine(hit)}{hit.location ? ` · ${hit.location}` : ""}
+							{[hitExamLine(hit, school), hit.location].filter(Boolean).join(" · ")}
 						</span>
 					</span>
 					{busyCode === hit.code && <LoaderCircleIcon className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />}
@@ -129,8 +135,8 @@ export function ManualCourseForm({ initialCode = "", busy, error, onSubmit, onCa
 }
 
 /**
- * «Legg til fag»: ONE search field against NTNU (fagkode or name), with a
- * visible reserve for fag NTNU does not list. Picking a hit creates the fag
+ * «Legg til fag»: ONE search field against the learner's school (fagkode
+ * or name), with a visible reserve for fag the school does not list. Picking a hit creates the fag
  * and hands it to `onAdded` (the caller navigates to the fag page).
  *
  * Keyboard: ↓/↑ walk the hits, Enter picks (or tries the typed fagkode
@@ -144,6 +150,7 @@ export function AddCourse({ onAdded, autoFocus = false, hero = false, fetchLike 
 	fetchLike?: typeof fetch;
 }) {
 	const listId = useId();
+	const school = useLearnerSchool();
 	const [query, setQuery] = useState("");
 	const [hits, setHits] = useState<CourseSearchHit[] | null>(null);
 	const [searching, setSearching] = useState(false);
@@ -179,7 +186,7 @@ export function AddCourse({ onAdded, autoFocus = false, hero = false, fetchLike 
 				.catch((err) => {
 					if (controller.signal.aborted) return;
 					setHits(null);
-					setSearchError(courseErrorMessage(err));
+					setSearchError(courseErrorMessage(err, undefined, school.short));
 					setSearching(false);
 				});
 		}, DEBOUNCE_MS);
@@ -187,7 +194,7 @@ export function AddCourse({ onAdded, autoFocus = false, hero = false, fetchLike 
 			clearTimeout(timer);
 			controller.abort();
 		};
-	}, [trimmed, fetchLike]);
+	}, [trimmed, fetchLike, school.short]);
 
 	const mounted = useRef(true);
 	useEffect(() => () => { mounted.current = false; }, []);
@@ -210,14 +217,14 @@ export function AddCourse({ onAdded, autoFocus = false, hero = false, fetchLike 
 		} catch (err) {
 			if (!mounted.current) return;
 			setAdding(null);
-			const message = courseErrorMessage(err, body.code);
+			const message = courseErrorMessage(err, body.code, school.short);
 			if ("custom" in body) {
 				setManualError(message);
 				return;
 			}
 			setAddError(message);
-			// NTNU could not supply it: put the reserve right there, prefilled.
-			if (err instanceof CourseApiError && (err.code === "course_not_found" || err.code === "ntnu_unreachable")) {
+			// The school could not supply it: put the reserve right there, prefilled.
+			if (err instanceof CourseApiError && (err.code === "course_not_found" || err.code === "school_unreachable")) {
 				setManual({ code: body.code });
 			}
 		}
@@ -289,6 +296,7 @@ export function AddCourse({ onAdded, autoFocus = false, hero = false, fetchLike 
 							activeIndex={activeIndex}
 							busyCode={adding}
 							onHover={setActiveIndex}
+							school={school}
 							onPick={(hit) => void add({ code: hit.code })}
 						/>
 					</div>
@@ -298,9 +306,9 @@ export function AddCourse({ onAdded, autoFocus = false, hero = false, fetchLike 
 			{/* One polite live region: search state in words. */}
 			<p role="status" className="mt-2 min-h-5 font-ui text-xs text-muted-foreground">
 				{adding
-					? `Henter ${adding} fra NTNU …`
+					? `Henter ${adding} fra ${school.short} …`
 					: searching
-						? "Søker hos NTNU …"
+						? `Søker hos ${school.short} …`
 						: searchError
 							? searchError
 							: noHits
