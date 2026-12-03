@@ -46,6 +46,9 @@ const path = require("node:path");
 // Mirrors SIDEBAR_AUTOCLOSE in components/sidebar.tsx — keep in sync (the
 // renderer owns the number; this is the IPC widen target).
 const SIDEBAR_AUTOCLOSE = 928;
+// The sidebar's icon rail (w-14 in components/sidebar.tsx): the window's
+// floor is the page's 640 plus this.
+const SIDEBAR_RAIL = 56;
 
 const PRODUCT_NAME = "Eksamenshjelp";
 // The app was renamed from LearnHarness (owner, 2026-11-18) but keeps its
@@ -364,13 +367,15 @@ function createWindow(url) {
 		// appears only once the page has actually rendered.
 		backgroundColor: nativeTheme?.shouldUseDarkColors ? "#1f2428" : "#f7f4ef",
 		show: false,
-		// Narrow-window behavior (owner, 2026-09-17): 640px is the floor —
-		// below it even a wrapped chrome row gets cramped and the chat header
-		// (lights gutter 92 + toggle + title) runs out of room. The sidebar
-		// auto-closes below 928 = 640 + 288 (sidebar) in the renderer
+		// Narrow-window behavior (owner, 2026-09-17): 640px is the page's
+		// floor — below it even a wrapped chrome row gets cramped and the
+		// chat header (lights gutter + title) runs out of room. The sidebar
+		// is never hidden since the icon rail (2026-12-03), so the window's
+		// floor is the page's plus the rail: 640 + 56 = 696. The full
+		// sidebar folds to the rail below 928 = 640 + 288 in the renderer
 		// (components/sidebar.tsx, SIDEBAR_AUTOCLOSE); its "lh:expand-window"
 		// IPC widens the window back to that threshold.
-		minWidth: 640,
+		minWidth: 640 + SIDEBAR_RAIL,
 		minHeight: 600,
 	});
 
@@ -843,10 +848,10 @@ async function main() {
 		return true;
 	});
 
-	// Sidebar-at-narrow-window (owner, 2026-09-17): the renderer auto-closes
-	// the sidebar below SIDEBAR_AUTOCLOSE (928px); opening it again at that
-	// width asks the window to widen instead — the layout never has to
-	// accommodate a narrow window + open sidebar. Top-left stays fixed, the
+	// Sidebar-at-narrow-window (owner, 2026-09-17): the renderer folds the
+	// sidebar to its icon rail below SIDEBAR_AUTOCLOSE (928px); opening it
+	// full at that width asks the window to widen instead — the layout
+	// never has to accommodate a narrow window + full sidebar. Top-left stays fixed, the
 	// window grows right. No-op when already wide.
 	// The renderer's first paint can race did-finish-load — it asks for
 	// the current factor itself (mirrors "lh:zoom" pushes).

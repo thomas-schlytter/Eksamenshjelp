@@ -35,25 +35,31 @@ import { useCourseSummaries } from "@/components/courses/use-courses";
 /**
  * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
  * sits inline next to the content and can stay open while working in a
- * session. Open state persists across pages (provider lives in the root
- * layout) and across reloads (localStorage).
+ * session. Two states (the icon rail, 2026-12-03): FULL (w-72, the panel)
+ * and RAIL (w-14: the logo, «Åpne sidemenyen», search, the map, one chip
+ * per fag, help and settings). It is never fully hidden. `open` means
+ * FULL; the state persists across pages (provider lives in the root
+ * layout) and across reloads (localStorage: "1" full, "0" rail, so a
+ * learner who had it closed lands on the rail).
  */
 
 const STORAGE_KEY = "lh:sidebar-open";
 
 /*
- * Narrow-window behavior (owner, 2026-09-17): below SIDEBAR_AUTOCLOSE the
- * sidebar would squeeze the page below the 640px window floor (the two
- * numbers compose: 640 + 288 sidebar = 928), so it auto-closes — and
- * auto-RESTORES when the window widens again (owner choice: the sidebar
- * pops back, not a manual re-open). The whole behavior is one expression:
- * rendered = pref && !narrow, where pref is the persisted user choice.
- * Manual closes persist and stay closed; auto-close does not touch the
- * preference. Opening the sidebar while narrow asks the Electron shell to
- * widen the window to the threshold (window.lh.expandWindow, IPC in
- * electron/main.cjs) — the resize listener flips `narrow` and the sidebar
- * appears. In the plain browser there is no window to widen and no
- * suppression — a narrow tab opens the sidebar if the user says so.
+ * Narrow-window behavior (owner, 2026-09-17; the rail 2026-12-03): below
+ * SIDEBAR_AUTOCLOSE the full sidebar would squeeze the page below its
+ * 640px floor (the numbers compose: 640 + 288 sidebar = 928), so it folds
+ * to the RAIL (640 + 56 rail = 696 is the window's own floor, minWidth in
+ * electron/main.cjs) — and auto-RESTORES to full when the window widens
+ * again (owner choice: the sidebar pops back, not a manual re-open). The
+ * whole behavior is one expression: full = pref && !narrow, where pref is
+ * the persisted user choice. A manual fold persists; the auto-fold does
+ * not touch the preference. Opening the full sidebar while narrow asks
+ * the Electron shell to widen the window to the threshold
+ * (window.lh.expandWindow, IPC in electron/main.cjs) — the resize
+ * listener flips `narrow` and the panel glides in. In the plain browser
+ * there is no window to widen and no suppression — a narrow tab opens the
+ * full sidebar if the user says so.
  *
  * Mirrors SIDEBAR_AUTOCLOSE in electron/main.cjs — keep in sync.
  */
@@ -144,7 +150,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		void window.lh?.getZoom?.().then(setZoomVar);
 
 		const stored = localStorage.getItem(STORAGE_KEY);
-		// Default: open (first run introduces the sidebar).
+		// Default: full (first run introduces the sidebar); "0" is the rail.
 		setOpen(stored === null ? true : stored === "1");
 		setMounted(true);
 		return () => off?.();
@@ -163,13 +169,16 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	}, []);
 
 	const toggle = useCallback(() => {
-		// Opening while narrow (auto-closed, or the user's own closed-at-
-		// narrow): ask the shell to widen to the threshold — the resize
-		// listener flips `narrow` and the sidebar appears. The preference
-		// persists like any other open, so a restart at a narrow width
-		// still auto-restores when widened.
-		if (narrow && !open) {
-			localStorage.setItem(STORAGE_KEY, "0");
+		// Narrow, the rail is all there is (auto-folded, or the user's own
+		// fold), so the toggle can only mean «open full»: ask the shell to
+		// widen to the threshold — the resize listener flips `narrow` and
+		// the panel glides in. The preference persists like any other open
+		// ("1"), so a restart at a narrow width still auto-restores when
+		// widened. (Before the rail this keyed on the preference and wrote
+		// "0": an auto-closed sidebar whose preference was open folded the
+		// preference instead of opening.)
+		if (narrow) {
+			localStorage.setItem(STORAGE_KEY, "1");
 			setOpen(true);
 			window.lh?.expandWindow();
 			return;
@@ -178,7 +187,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
-	}, [narrow, open]);
+	}, [narrow]);
 
 	// ⌘B: the global shortcut dispatches kbdEventForAction("toggle-sidebar")
 	// and the context answers on exactly that name — the shared spelling
@@ -193,8 +202,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		return () => window.removeEventListener(event, onToggle);
 	}, [toggle]);
 
-	// A stable value: consumers (every SidebarToggle, the help layer) only
-	// re-render when open/toggle actually change.
+	// A stable value: consumers (the help layer's tours) only re-render
+	// when open/toggle actually change. `open` = the FULL sidebar shows.
 	const shown = open && !narrow;
 	const value = useMemo(() => ({ open: shown, toggle }), [shown, toggle]);
 
@@ -257,46 +266,20 @@ function useDockedAfterSlide(shown: boolean, mounted: boolean): boolean {
 	return docked;
 }
 
-/** Hamburger for page headers — only visible when the sidebar is closed.
- *
- *  Owner, round 6c: the toggle is ALWAYS MOUNTED, so it never pops in a
- *  React commit. Its slot follows the shell's DOCKED state (2026-11-26):
- *  it collapses and grows in the same frame as the page's own width
- *  change, after the panel's glide, so the title moves once, with the
- *  page, instead of a width animation running beside the glide. While
- *  docked the slot is exactly zero (w-0 -mr-3: the negative margin cancels
- *  the header's gap-3). Opening, the toggle sits under the gliding panel;
- *  closing, it fades in where the page lands, next to the traffic lights
- *  (lh-closed-toggle). Focus and clicks follow `open` at once. */
+/** The page header's first slot. It was the hamburger that reopened a
+ *  hidden sidebar; since the icon rail (2026-12-03) the sidebar is never
+ *  hidden and the rail has its own «Åpne sidemenyen», so this is only the
+ *  traffic lights' gutter: an empty, zero-wide span. In Electron on macOS
+ *  (globals.css, .lh-closed-toggle) it pushes the header's first element
+ *  past the lights while the rail shows, which are wider than the rail;
+ *  while the full sidebar is docked, and in the plain browser, it has no
+ *  margin. -mr-3 cancels the header's gap-3, so the first element sits
+ *  where the hamburger used to and the browser keeps no leftover gap.
+ *  The slot follows the shell's DOCKED state, so it changes in the same
+ *  frame as the page's own width, after the panel's glide. Kept as an
+ *  export so every top bar keeps one place for the gutter. */
 export function SidebarToggle() {
-	const { open, toggle } = useSidebar();
-	return (
-		<span
-			className={cn(
-				"lh-no-drag relative flex h-9 w-9 shrink-0 overflow-hidden",
-				// The lights' gutter margin is dropped while docked in globals.css
-				// (it must beat the Electron rule's specificity).
-				"lh-closed-toggle group-data-[sidebar-docked]/shell:-mr-3 group-data-[sidebar-docked]/shell:w-0",
-			)}
-		>
-			<Hint label="Åpne sidemenyen" action="toggle-sidebar">
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label="Åpne sidemenyen"
-				aria-hidden={open}
-				tabIndex={open ? -1 : 0}
-				onClick={toggle}
-				className={cn("sidebar-fade opacity-100 duration-200 group-data-[sidebar-docked]/shell:opacity-0", open && "pointer-events-none")}
-			>
-				{/* Owner, round 6: size-4, SAME as the close glyph — the toggle
-				    must not grow when the sidebar is closed (it did: size-5 here).
-				    The small look is the standard, both directions. */}
-				<PanelLeftOpenIcon className="size-4" />
-			</Button>
-			</Hint>
-		</span>
-	);
+	return <span aria-hidden="true" data-testid="sidebar-gutter" className="lh-closed-toggle pointer-events-none -mr-3 w-0 shrink-0" />;
 }
 
 /**
@@ -661,6 +644,130 @@ export function courseExpanded(overrides: Readonly<Record<string, boolean>>, cod
 	return overrides[code] ?? code === activeCode;
 }
 
+/** The rail chip's text: the fagkode's digits (TMA4130 → «4130»); a code
+ *  without digits shows its first four characters. Pure — exported for
+ *  tests. */
+export function railCourseLabel(code: string): string {
+	const digits = code.replace(/\D/g, "");
+	return digits || code.slice(0, 4);
+}
+
+/** One rail item: a 36px square around a size-4 icon, the full rows'
+ *  colours and focus ring (NAV_ROW), centred in the rail. */
+const RAIL_ITEM = cn(NAV_ROW, "size-9 shrink-0 justify-center p-0");
+/** One fag chip on the rail: the fagkode's digits, small and tabular. */
+const RAIL_CHIP = "flex h-7 w-10 shrink-0 items-center justify-center rounded-md border border-border font-ui text-[11px] font-medium tabular-nums text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+/**
+ * THE ICON RAIL (2026-12-03): what the sidebar folds to instead of
+ * hiding. Top to bottom: the band (in Electron on macOS the traffic
+ * lights' drag area, which holds no icons: the lights are wider than the
+ * rail), the logo (Hjem), «Åpne sidemenyen», «Søk i appen», the map, a
+ * line, one chip per fag (nearest exam first, like the full list; it
+ * scrolls), and help and settings at the bottom. Every item names itself
+ * in a tooltip to the right. The streak, Fokus, background agents, usage
+ * and the chat lists live only in the full sidebar.
+ *
+ * It sits under the full panel. Opening, the panel glides over it and it
+ * hides once the panel is docked; closing, it is back at once and fades
+ * in while the panel glides away. While the full sidebar is open it is
+ * inert (neither focusable nor read out).
+ */
+export function SidebarRail({ open, pathname, courses, activeCode, onPage, onToggle, onSearch, onSettings }: {
+	/** The full sidebar shows (or is gliding in). */
+	open: boolean;
+	pathname: string | null;
+	courses: readonly CourseSummary[] | null;
+	/** The fag the open page belongs to: its page or one of its chats. */
+	activeCode?: string;
+	/** The open page is the fag's own page (not one of its chats). */
+	onPage: boolean;
+	onToggle: () => void;
+	onSearch: () => void;
+	onSettings: () => void;
+}) {
+	return (
+		<div
+			data-testid="sidebar-rail"
+			inert={open}
+			className={cn(
+				"sidebar-fade absolute inset-y-0 left-0 flex w-14 flex-col items-center border-r bg-card duration-200",
+				open && "group-data-[sidebar-docked]/shell:invisible group-data-[sidebar-docked]/shell:opacity-0",
+			)}
+		>
+			{/* The band, as high as the page's top bar. On macOS in Electron
+			    the logo moves below it (globals.css, .lh-rail-band): the
+			    band is the lights' drag area. */}
+			<div className="lh-drag lh-rail-band flex h-15 w-full shrink-0 items-center justify-center">
+				<Hint label="Hjem" side="right">
+					<Link href="/" aria-label="Eksamenshjelp, til Hjem" data-testid="rail-home" className={RAIL_ITEM}>
+						<LhMark className="size-6 shrink-0" />
+					</Link>
+				</Hint>
+			</div>
+			<nav aria-label="Oversikt" className="flex flex-col items-center gap-1">
+				<Hint label="Åpne sidemenyen" action="toggle-sidebar" side="right">
+					<button type="button" aria-label="Åpne sidemenyen" data-testid="rail-open-sidebar" onClick={onToggle} className={RAIL_ITEM}>
+						<PanelLeftOpenIcon className="size-4" aria-hidden="true" />
+					</button>
+				</Hint>
+				<Hint label="Søk i appen" action="open-search" side="right">
+					<button type="button" aria-label="Søk i appen" data-testid="rail-search" onClick={onSearch} className={RAIL_ITEM}>
+						<SearchIcon className="size-4" aria-hidden="true" />
+					</button>
+				</Hint>
+				<Hint label="Kunnskapskart" action="jump-graph" side="right">
+					<Link
+						href="/kart"
+						aria-label="Kunnskapskart"
+						aria-current={pathname === "/kart" ? "page" : undefined}
+						data-testid="rail-map"
+						className={cn(RAIL_ITEM, pathname === "/kart" && ACTIVE_ROW)}
+					>
+						<NetworkIcon className="size-4" aria-hidden="true" />
+					</Link>
+				</Hint>
+			</nav>
+
+			<div className="my-2 w-6 shrink-0 border-t border-border" aria-hidden="true" />
+
+			<nav aria-label="Fag" data-testid="rail-courses" className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-1 [scrollbar-width:thin]">
+				{sortCoursesByExam(courses ?? []).map((course) => {
+					const active = activeCode === course.code;
+					const label = `${course.code} ${course.name}`;
+					return (
+						<Hint key={course.code} label={label} side="right">
+							<Link
+								href={courseHref(course.code)}
+								aria-label={label}
+								aria-current={active && onPage ? "page" : undefined}
+								data-testid="rail-course"
+								data-active={active || undefined}
+								className={cn(RAIL_CHIP, active && cn(ACTIVE_ROW, "border-transparent"))}
+							>
+								{railCourseLabel(course.code)}
+							</Link>
+						</Hint>
+					);
+				})}
+			</nav>
+
+			<div className="flex shrink-0 flex-col items-center gap-1 pt-1 pb-2.5">
+				<Hint label="Hjelpesenter" action="open-help" side="right">
+					<Link href="/hjelp" aria-label="Hjelpesenter" data-testid="rail-help" className={RAIL_ITEM}>
+						<CircleHelpIcon className="size-4" aria-hidden="true" />
+					</Link>
+				</Hint>
+				<Hint label="Innstillinger" action="open-settings" side="right">
+					<button type="button" aria-label="Innstillinger" data-testid="rail-settings" onClick={onSettings} className={RAIL_ITEM}>
+						<SettingsIcon className="size-4" aria-hidden="true" />
+					</button>
+				</Hint>
+			</div>
+		</div>
+	);
+}
+
 function SessionsSidebar() {
 	const { open, toggle } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
@@ -924,11 +1031,14 @@ function SessionsSidebar() {
 	// freshness (S6) — no interval, nothing standing. On OPEN the fetch
 	// (and the list re-render it causes) waits for the slide to finish so
 	// the animation gets the main thread; navigation while open, and the
-	// very first load (nothing to show yet), refetch at once.
+	// very first load (nothing to show yet), refetch at once. On the rail
+	// the list loads once (the chats' fag links mark the active fag chip
+	// inside a chat); after that the events keep it fresh.
 	const wasOpenRef = useRef(false);
 	useEffect(() => {
 		if (!open) {
 			wasOpenRef.current = false;
+			if (!loadedRef.current) void refresh();
 			return;
 		}
 		if (wasOpenRef.current || !loadedRef.current) {
@@ -964,11 +1074,22 @@ function SessionsSidebar() {
 		// closing, the panel slides out, then the page takes the width.
 		// visibility flips at the END of a close (and at the start of an
 		// open), so the parked panel is neither focusable nor a drag region.
-		<aside
-			className="relative z-40 w-0 shrink-0 group-data-[sidebar-docked]/shell:w-72"
-			aria-hidden={!open}
-		>
+		// THE RAIL (2026-12-03): the aside snaps between w-14 (rail) and
+		// w-72 (full) the same way; the rail sits UNDER the panel, so the
+		// panel glides over it and the page still changes width once.
+		<aside className="relative z-40 w-14 shrink-0 group-data-[sidebar-docked]/shell:w-72">
+			<SidebarRail
+				open={open}
+				pathname={pathname}
+				courses={courses}
+				activeCode={activeCode}
+				onPage={!activeChatId}
+				onToggle={toggle}
+				onSearch={() => window.dispatchEvent(new CustomEvent("lh:open-help"))}
+				onSettings={() => openSettings()}
+			/>
 			<div
+				aria-hidden={!open}
 				className={cn(
 					"sidebar-slide absolute inset-y-0 left-0 flex w-72 flex-col border-r bg-card duration-200 will-change-transform",
 					open ? "visible translate-x-0" : "invisible -translate-x-full",
