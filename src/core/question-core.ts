@@ -1005,12 +1005,14 @@ export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, un
 	if (ad.explanationRequired === true) out.explanationRequired = true;
 	// Hints (fase 4): the agent authored them, so the count is all it needs.
 	if (typeof ad.hintsUsed === "number" && ad.hintsUsed > 0) out.hintsUsed = ad.hintsUsed;
-	// Two DISTINCT thinking channels, clearly keyed so the model never
-	// conflates them (owner 2026-10-03): reasoning on the question vs
-	// thinking while reading the teaching. `note` is the pre-rename key —
-	// old records replay through here too, so both feed `thinking`.
+	// Two DISTINCT channels, clearly keyed so the model never conflates
+	// them (owner 2026-10-03): reasoning on the question vs the learner's
+	// NOTES while reading the teaching — keyed `notes` since 2026-12-03
+	// (owner): never assessed, only read for errors and patterns. `note`
+	// (singular) is the pre-rename key of `thinking` — old records replay
+	// through here too, so both feed `thinking`.
 	const thinking = ad.thinking ?? ad.note;
 	if (thinking) out.thinking = thinking;
-	if (ad.readingThinking) out.thinkingWhileReading = ad.readingThinking;
+	if (ad.readingThinking) out.notes = ad.readingThinking;
 	return out;
 }

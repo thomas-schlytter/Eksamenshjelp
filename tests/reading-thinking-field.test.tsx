@@ -20,4 +20,13 @@ describe("the reading-thinking field (owner round, 2026-10-07)", () => {
 		// The cap survives: growth past max-h-40 still scrolls honestly.
 		assert.ok(html.includes("max-h-40"), "the 160px growth cap stays");
 	});
+
+	it("is the notes field: «Notater» with a notes placeholder (owner 2026-12-03)", () => {
+		const html = renderToStaticMarkup(
+			<ReadingThinkingField value="" revision={0} onChange={() => {}} claim={false} />,
+		);
+		assert.ok(html.includes("Notater"), "the heading");
+		assert.ok(html.includes("Skriv notater mens du leser."), "the placeholder");
+		assert.ok(!html.includes("Tenk høyt mens du leser"), "the old heading is gone");
+	});
 });

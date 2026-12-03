@@ -350,6 +350,16 @@ describe("serializeForSummary + buildCompactionPrompt", () => {
 		assert.ok(prompt.includes("- [done] A (a1)"));
 	});
 
+	it("the summary keeps the learner's notes: errors, whether they were pointed out, recurring patterns (owner 2026-12-03)", () => {
+		const prompt = buildCompactionPrompt({ spanText: "TRANSCRIPT", planTreeText: null, kind: "teach" });
+		const understanding = prompt.indexOf("## The learner's understanding");
+		const notesAt = prompt.indexOf("Their notes (`notes`");
+		assert.ok(notesAt > understanding && notesAt < prompt.indexOf("## The teaching arc"), "inside the understanding section");
+		assert.ok(prompt.includes("never assessed"));
+		assert.ok(prompt.includes("whether it was already pointed out"));
+		assert.ok(prompt.includes("recurs across notes"));
+	});
+
 	it("planTreeToText: statuses derive from the transcript; edges render; empty tree → null", () => {
 		assert.equal(planTreeToText(undefined, []), null);
 		const tree = {

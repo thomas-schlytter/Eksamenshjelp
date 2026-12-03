@@ -6,10 +6,12 @@ import { PathInput } from "@/components/path-input";
 import { MathPreview } from "@/components/learner-text";
 
 /**
- * The reading-thinking field (owner design 2026-10-03, "two questions per
- * teaching unit"): a quiet textarea for thinking WHILE READING the
- * teaching prose — the same transfer channel the question dock's "Your
- * thinking" gives the answer, opened one phase earlier. It mounts while a
+ * The reading-thinking field — «Notater» since 2026-12-03 (owner): the
+ * learner's NOTES while reading the teaching prose. Never assessed: the
+ * agent sees them (as `notes`) only to catch factual errors and recurring
+ * patterns, and points an error out briefly (prompt doctrine,
+ * shared/20-question-tools.md). Originally (owner design 2026-10-03)
+ * "thinking while reading". It mounts while a
  * teach-phase check waits behind its reveal (the same cue that collapses
  * the check), rides the check answer as the SEPARATE `readingThinking`
  * channel (never conflated with the quiz thinking), and disappears with
@@ -61,7 +63,7 @@ export function ReadingThinkingField({
 			className="pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50"
 		>
 			<div className="pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Tenk høyt mens du leser
+				Notater
 			</div>
 			<PathInput
 				value={draft}
@@ -103,7 +105,7 @@ export function ReadingThinkingField({
 						e.currentTarget.blur();
 					}
 				}}
-				placeholder="Skriv det du tenker mens du leser."
+				placeholder="Skriv notater mens du leser."
 				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 			/>
 			<MathPreview text={draft} className="mt-1" />

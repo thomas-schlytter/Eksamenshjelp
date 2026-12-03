@@ -52,7 +52,7 @@ handling; this is not a guarantee for every OS/IME or layout-specific key.
 
 - **Tab** does not use the browser's normal focus traversal. On composer-bearing
   pages it cycles the live text fields forward, wrapping to the first. In a
-  session the order is reading-thinking → active dock fields → composer,
+  session the order is notes (reading-thinking) → active dock fields → composer,
   including only fields currently mounted. From elsewhere it enters the first
   field. The expanded select-question dock has its own rows↔thinking cycle below.
 - **Shift+Tab** cycles the model's thinking level, including while typing; it is
@@ -82,7 +82,7 @@ fallback Esc cancellation.
   pointer-clicked transcript button does not steal this submit. Keyboard-focused
   buttons and buttons in open menus/dialogs retain native Enter activation.
 - When a pending check is closed, **Enter** opens it rather than submitting a
-  hidden answer. In **Thinking while reading**, Enter / Mod+Enter opens that
+  hidden answer. In **Notater** (notes while reading), Enter / Mod+Enter opens that
   waiting check; otherwise Enter makes a newline and Mod+Enter leaves the field.
 - The single-line **Other…** answer submits on Enter, including Shift+Enter.
 - Search/menu fields own their Enter; Find navigation never submits an answer.
@@ -169,7 +169,7 @@ submission conventions above.
   [practice dock](../components/practice-dock.tsx),
   [composer](../components/composer.tsx),
   [chat focus and abort handling](../components/chat.tsx),
-  [reading-thinking field](../components/reading-thinking.tsx),
+  [notes field (Notater)](../components/reading-thinking.tsx),
   [Enter focus rules](../components/enter-submits.ts).
 - [Sidebar search](../components/sidebar.tsx),
   [model menus](../components/settings/model-menu.tsx),

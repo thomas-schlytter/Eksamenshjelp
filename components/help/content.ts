@@ -368,6 +368,16 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
 		keywords: ["tenk høyt", "tankegang", "tenke", "tankefelt", "begrunnelse", "thinking"],
 	},
 	{
+		id: "notater",
+		category: "okter",
+		question: "Hva er feltet «Notater» til?",
+		answer: [
+			"Når du leser det agenten underviser, kan du skrive notater i feltet «Notater» over kontrollspørsmålet. Du kan skrive eller diktere, og feltet er åpent til du sender svaret. Notatene sendes med svaret.",
+			"Notatene blir aldri vurdert. De teller ikke på svaret, og agenten gir dem verken ros eller karakter. Agenten leser dem likevel. Står det noe faglig feil i et notat, sier den kort fra om hva som er riktig. Går den samme feilen igjen i flere notater i økta, legger den opp undervisningen etter det.",
+		],
+		keywords: ["notater", "notat", "notere", "mens du leser", "lesing", "tenk høyt mens du leser"],
+	},
+	{
 		id: "diktering",
 		category: "okter",
 		question: "Kan jeg snakke i stedet for å skrive?",

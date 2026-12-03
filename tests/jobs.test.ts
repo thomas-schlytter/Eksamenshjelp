@@ -1474,7 +1474,13 @@ describe("prompt composition", () => {
 		] as const) {
 			assert.ok(prompt.includes("asymmetry"), `${name} carries the option craft (moved out of tool descriptions)`);
 			assert.ok(prompt.includes("TRANSCRIBED SPEECH"), `${name} reads dictated thinking leniently`);
-			assert.ok(prompt.includes("thinkingWhileReading"), `${name} knows the reading channel`);
+			assert.ok(prompt.includes("`notes`"), `${name} knows the notes channel`);
+			// Notes (owner 2026-12-03): never assessed, an error is pointed out
+			// briefly with the reason, a recurring pattern shapes the teaching.
+			assert.ok(prompt.includes("NEVER assessed") && prompt.includes("They never count"), `${name} never assesses notes`);
+			assert.ok(prompt.includes("Notater blir ikke vurdert"), `${name} says why a corrected note did not count`);
+			assert.ok(prompt.includes("recurring"), `${name} watches for patterns across notes`);
+			assert.ok(!prompt.includes("thinkingWhileReading"), `${name} carries no trace of the old key`);
 			// The three answer flags (2026-11): skip = no evidence, hold = answer
 			// then re-pose, a multiple-choice pick is approved on its explanation.
 			assert.ok(prompt.includes("`skipped: true`") && prompt.includes("NOT evidence"), `${name} reads a skip as no evidence`);

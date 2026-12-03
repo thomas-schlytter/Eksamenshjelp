@@ -80,9 +80,9 @@ export function AnsweredCard({
 		    captured while reading are chronologically PRIOR to the question —
 		    rendered as its own user-side block ABOVE the card, the unified
 		    ThinkingBlock, instead of an inset inside the answer. Same muted
-		    rail as before; the label is now plain "Din tankegang". */}
+		    rail as before; labeled «Notater» since 2026-12-03 (owner). */}
 		{answer.readingThinking && (
-			<ThinkingBlock testId="reading-thinking-block" label="DIN TANKEGANG" text={answer.readingThinking} defaultOpen />
+			<ThinkingBlock testId="reading-thinking-block" label="NOTATER" text={answer.readingThinking} defaultOpen />
 		)}
 		{/* [&>*:last-child]:mb-0 (owner round, 2026-10-07): on ask cards the
 		    thinking row is the last child — its my-3 stacked with the card's

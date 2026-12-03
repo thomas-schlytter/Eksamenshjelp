@@ -115,7 +115,7 @@ Important answer-detail fields:
 | `dontKnow`, `dismissed` | Explicit don't-know or skipped state |
 | `thinking` | Learner reasoning about the question |
 | `note` | Legacy name for that same channel; use `thinking ?? note` |
-| `readingThinking` | Separate learner thinking while reading the teaching |
+| `readingThinking` | The learner's notes while reading the teaching (shown as «Notater»; never assessed) |
 | `confidence` | Self-reported 0–100 probability that the selected quiz answer is correct |
 | `correct`, `correctIndices` | Mechanical quiz grading in displayed-option order |
 | `committed`, `explanation` | Teacher's committed answer / quiz explanation, not learner speech |

@@ -967,7 +967,8 @@ describe("the quiz role field (predict | check)", () => {
 		const a = buildAnswer(quizQd(), { values: ["Mercury"], thinking: "h", readingThinking: "r" });
 		const compact = compactAnswerForModel(a) as Record<string, unknown>;
 		assert.equal(compact.thinking, "h");
-		assert.equal(compact.thinkingWhileReading, "r");
+		assert.equal(compact.notes, "r", "the reading channel reaches the model as `notes` (owner 2026-12-03)");
+		assert.equal("thinkingWhileReading" in compact, false, "the old key is gone");
 		const legacy = compactAnswerForModel({ ...a, thinking: undefined, note: "old note" }) as Record<string, unknown>;
 		assert.equal(legacy.thinking, "old note", "records written before the rename still reach the model");
 		assert.equal("note" in legacy, false, "the legacy key never re-crosses the wire");
