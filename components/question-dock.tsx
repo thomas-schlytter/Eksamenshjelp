@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownIcon, ChevronRightIcon, MessageCircleQuestionIcon, PlayIcon } from "lucide-react";
+import { ArrowDownIcon, ChevronDownIcon, ChevronRightIcon, MessageCircleQuestionIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -101,6 +101,9 @@ export interface QuestionDockProps {
 	parked?: boolean;
 	/** «Tilbake til spørsmålet»: leave the parked state without sending. */
 	onUnpark?: () => void;
+	/** «Lukk» (owner 03.12.2026): fold the open question to its bar where
+	 *  the learner is. Scrolling no longer folds one he opened himself. */
+	onCollapse?: () => void;
 	/** The question's figure (fase 4): the svg the teacher drew into the
 	 *  call, or the one its `figure` id points at (core questionFigureSvg),
 	 *  shown inside the task. Null/absent = no figure. */
@@ -141,6 +144,7 @@ export function QuestionDock({
 	expanded,
 	reveal = false,
 	onExpand,
+	onCollapse,
 	onSubmit,
 	onSkip,
 	onHold,
@@ -262,6 +266,7 @@ export function QuestionDock({
 					active={visible}
 					parked={parked}
 					figureSvg={figureSvg}
+					onCollapse={onCollapse}
 					onSubmit={onSubmit}
 					onSkip={onSkip}
 					onHold={onHold}
@@ -356,6 +361,25 @@ export function QuestionDockBar({
 	);
 }
 
+/** «Lukk» (owner 03.12.2026): the quiet way to fold an open question or
+ *  practice problem back to its bar, without leaving the place in the
+ *  transcript. Shared by the question and practice docks. */
+export function DockCloseButton({ onClick, testId }: { onClick: () => void; testId: string }) {
+	return (
+		<Button
+			type="button"
+			variant="ghost"
+			data-testid={testId}
+			title="Lukk oppgaven. Linjen nederst åpner den igjen."
+			onClick={onClick}
+			className="-my-1 -mr-2 h-7 shrink-0 gap-1 rounded-md px-2 text-xs font-normal text-muted-foreground"
+		>
+			Lukk
+			<ChevronDownIcon aria-hidden className="size-3.5" />
+		</Button>
+	);
+}
+
 /** The PARKED question (fase 4, «Spør agenten»): one slim row above the
  *  composer — the question stays visible while the learner writes, and
  *  the way back is one click. Nothing is dismissed until he sends. */
@@ -391,6 +415,7 @@ function QuestionDockForm({
 	active,
 	parked = false,
 	figureSvg,
+	onCollapse,
 	onSubmit,
 	onSkip,
 	onHold,
@@ -770,17 +795,20 @@ function QuestionDockForm({
 			    Capped by the measured column (--dock-max-h; the old fixed 55dvh cut
 			    long questions short — owner round, 2026-10-05). */}
 			<div data-dock-scroll-area="" data-session-find-root="" className="max-h-[var(--dock-max-h,55dvh)] overflow-y-auto px-4 pt-3">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					{toolName === "probe"
-						? "Kartlegging"
-						: kind === "quiz"
-							? qd.questionType === "predict"
-								? "Forutsi"
-								: "Sjekk"
-							: kind === "explain"
-								? explainLabel(toolName, (input as { type?: unknown }).type)
-								: "Spørsmål"}
-					{qd.mode === "multi-select" && " · velg alle som passer"}
+				<div className="mb-1 flex items-center gap-2">
+					<div className="min-w-0 flex-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+						{toolName === "probe"
+							? "Kartlegging"
+							: kind === "quiz"
+								? qd.questionType === "predict"
+									? "Forutsi"
+									: "Sjekk"
+								: kind === "explain"
+									? explainLabel(toolName, (input as { type?: unknown }).type)
+									: "Spørsmål"}
+						{qd.mode === "multi-select" && " · velg alle som passer"}
+					</div>
+					{onCollapse && <DockCloseButton testId="question-collapse" onClick={onCollapse} />}
 				</div>
 				{/* The figure sits BESIDE the task (right, ≤ 45 %) when the dock
 				    is wide enough, above it when narrow (owner, 2026-11). */}

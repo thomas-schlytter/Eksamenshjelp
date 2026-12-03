@@ -10,6 +10,7 @@ import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { PathInput } from "@/components/path-input";
 import { MathPreview } from "@/components/learner-text";
+import { DockCloseButton } from "@/components/question-dock";
 import { cn } from "@/lib/utils";
 
 /**
@@ -41,6 +42,8 @@ export interface PracticeDockProps {
 	/** Collapse state, owned by the DockOverlay. */
 	expanded: boolean;
 	onExpand: () => void;
+	/** «Lukk» (owner 03.12.2026): fold the open problem to its bar. */
+	onCollapse?: () => void;
 	/** text — POST {type:"thinking"} (one lane; the register is read from
 	 *  the text). `hintsOpened`: how many hidden hints are open so far. */
 	onSubmit: (text: string, hintsOpened?: number) => void;
@@ -53,7 +56,7 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ problemCallId, input, expanded, onExpand, onCollapse, onSubmit, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const [thinking, setThinking] = useState("");
 	// The problem's hidden hints (fase 4): opened only by the learner; the
 	// count so far rides every submission on this problem.
@@ -115,7 +118,10 @@ export function PracticeDock({ problemCallId, input, expanded, onExpand, onSubmi
 			    markdown + LaTeX rendered, capped by the measured column
 			    (--dock-max-h; the old fixed 40vh cut long problems short). */}
 			<div data-dock-scroll-area="" className="max-h-[var(--dock-max-h,40vh)] overflow-y-auto px-4 pt-3 pb-2">
-				<div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Oppgave</div>
+				<div className="mb-1 flex items-center gap-2">
+					<div className="min-w-0 flex-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Oppgave</div>
+					{onCollapse && <DockCloseButton testId="practice-collapse" onClick={onCollapse} />}
+				</div>
 				<div className="lh-prose text-[15px]">
 					<ToolContentResponse>{input.statement}</ToolContentResponse>
 				</div>

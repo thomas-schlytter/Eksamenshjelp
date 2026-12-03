@@ -2296,6 +2296,18 @@ export function foldsOnScroll(s: { distance: number; revealing: boolean; left: b
 }
 
 /**
+ * Does reaching the bottom re-open the folded dock? (03.12.2026) Only the
+ * learner's own return (not `left`), never a teach check he has not
+ * revealed (W5), and never a question or problem he CLOSED HIMSELF with
+ * «Lukk»: that one stays closed until he opens it (bar, Enter) or the
+ * next one lands. The fold's own shrink clamps the view to the bottom,
+ * so without this the close would undo itself at once. Pure for tests.
+ */
+export function reopensAtBottom(s: { left: boolean; needsReveal: boolean; closedByHand: boolean }): boolean {
+	return !s.left && !s.needsReveal && !s.closedByHand;
+}
+
+/**
  * The geometry-mute's growth rule (flicker round, 2026-09-26): a reserve
  * GROWTH while a question is pending is the dock stretching (the dictation
  * flush landing many lines at once) — the spacer lands in that commit, the
@@ -2485,6 +2497,9 @@ function DockOverlay({
 	// The question/problem the learner opened by hand (foldsOnScroll): only
 	// the one still in the dock counts, so the next arrival folds normally.
 	const openedByHandRef = useRef<string | null>(null);
+	// The question/problem the learner closed by hand («Lukk», 03.12.2026):
+	// the at-bottom re-open leaves it closed (reopensAtBottom).
+	const closedByHandRef = useRef<string | null>(null);
 	const initialArrivalRef = useRef(arrivalKey);
 	useEffect(() => {
 		if (!arrivalKey || arrivalKey === initialArrivalRef.current) return;
@@ -2661,7 +2676,16 @@ function DockOverlay({
 	// bottom the library's lock keeps following the growth as before.
 	const openWhereHeIs = () => {
 		openedByHandRef.current = arrivalKeyRef.current;
+		closedByHandRef.current = null;
 		setExpanded(true);
+	};
+	// Explicit close («Lukk», owner 03.12.2026): folds the open question or
+	// problem to its bar where the learner is. Scrolling no longer folds a
+	// hand-opened one, so this is the way to put it away.
+	const closeByHand = () => {
+		openedByHandRef.current = null;
+		closedByHandRef.current = arrivalKeyRef.current;
+		setExpanded(false);
 	};
 	const expandAndReveal = () => {
 		setRevealed(true); // the teach-check invitation was accepted (W5)
@@ -2735,12 +2759,19 @@ function DockOverlay({
 			} else if (d < EXPAND_DIST) {
 				// Teach checks stay collapsed until the learner opens them (W5): the
 				// at-bottom auto-expand would pop the form over the teaching.
-				if (requiresRevealRef.current && !revealedRef.current) return;
 				// Only the learner's own return re-opens (02.12.2026): the view
 				// landing at the bottom because content shrank under him is not
 				// him coming back. useFollowBottom's listener (registered first)
 				// has already cleared `left` for this event when it was him.
-				if (leftRef.current) return;
+				// Closed by hand («Lukk») stays closed (reopensAtBottom).
+				if (
+					!reopensAtBottom({
+						left: leftRef.current,
+						needsReveal: requiresRevealRef.current && !revealedRef.current,
+						closedByHand: closedByHandRef.current !== null && closedByHandRef.current === arrivalKeyRef.current,
+					})
+				)
+					return;
 				setExpanded(true);
 				void follow();
 			}
@@ -2864,6 +2895,7 @@ function DockOverlay({
 									reveal={revealPending}
 									phase={phase}
 									onExpand={expandAndReveal}
+									onCollapse={closeByHand}
 									onSubmit={onSubmitAnswer}
 									onSkip={onSkipQuestion}
 									onHold={onHoldQuestion}
@@ -2886,6 +2918,7 @@ function DockOverlay({
 									input={practice.input as { statement: string; hints?: unknown }}
 									expanded={expanded}
 									onExpand={openWhereHeIs}
+									onCollapse={closeByHand}
 									onSubmit={onSubmitThinking}
 									onEscape={dictationCancel}
 									compactionRunning={compactionRunning}

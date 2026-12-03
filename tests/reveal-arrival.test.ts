@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
 	assistantVisibleText,
 	foldsOnScroll,
+	reopensAtBottom,
 	holdsReserve,
 	isPersistedMessageId,
 	practiceArrivalExpanded,
@@ -202,5 +203,17 @@ describe("foldsOnScroll — the open dock and the learner's scroll (02.12.2026, 
 	});
 	it("does not fold while he still follows at the bottom", () => {
 		assert.equal(foldsOnScroll({ distance: 400, revealing: false, left: false, following: true, openedByHand: false }), false);
+	});
+});
+describe("reopensAtBottom — «Lukk» stays closed (03.12.2026)", () => {
+	it("his own return to the bottom re-opens a dock the scroll folded", () => {
+		assert.equal(reopensAtBottom({ left: false, needsReveal: false, closedByHand: false }), true);
+	});
+	it("a question or problem he closed himself stays closed at the bottom", () => {
+		assert.equal(reopensAtBottom({ left: false, needsReveal: false, closedByHand: true }), false);
+	});
+	it("never re-opens an unrevealed teach check or a view that only landed there", () => {
+		assert.equal(reopensAtBottom({ left: false, needsReveal: true, closedByHand: false }), false);
+		assert.equal(reopensAtBottom({ left: true, needsReveal: false, closedByHand: false }), false);
 	});
 });
