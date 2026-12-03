@@ -35,6 +35,18 @@ describe("AbortTurnBody", () => {
 		assert.ok(!html.includes("Stoppe svaret"));
 	});
 
+	it("skip mode: asks before «Hopp over», neutral, not red (03.12.2026)", () => {
+		const html = renderToStaticMarkup(
+			<AbortTurnBody mode="skip" onClose={() => {}} onConfirm={() => {}} busy />,
+		);
+		assert.match(html, /Hoppe over spørsmålet\?/);
+		assert.match(html, /Agenten går videre uten svaret ditt\. Det teller ikke som feil\./);
+		assert.match(html, />\s*Avbryt\s*</);
+		assert.match(html, />\s*Hopp over\s*</);
+		assert.ok(!html.includes("text-destructive"), "skipping is not destructive");
+		assert.ok(!html.includes("stoppes også"), "the busy line belongs to the dismissals");
+	});
+
 	it("the confirm action is the destructive pair, never the cancel", () => {
 		const html = renderToStaticMarkup(
 			<AbortTurnBody mode="turn" onClose={() => {}} onConfirm={() => {}} />,

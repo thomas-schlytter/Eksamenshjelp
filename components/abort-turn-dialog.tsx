@@ -25,7 +25,7 @@ import { useBackdropDismiss } from "@/components/backdrop-dismiss";
  */
 
 /** What Esc is aborting — drives copy and the confirm action. */
-export type AbortMode = "turn" | "question" | "problem";
+export type AbortMode = "turn" | "question" | "problem" | "skip";
 
 const COPY: Record<AbortMode, { title: string; line: string; action: string }> = {
 	turn: {
@@ -42,6 +42,13 @@ const COPY: Record<AbortMode, { title: string; line: string; action: string }> =
 			"Spørsmålet lukkes uten svar, og agenten venter på neste melding fra deg. " +
 			"Vil du bare gå videre, bruk «Hopp over». Lurer du på noe først, bruk «Spør agenten», så kommer spørsmålet tilbake etterpå.",
 		action: "Lukk spørsmålet",
+	},
+	// «Hopp over» asks first (owner 03.12.2026): a misclick must not throw
+	// the question away. Not destructive — no red, Enter confirms.
+	skip: {
+		title: "Hoppe over spørsmålet?",
+		line: "Agenten går videre uten svaret ditt. Det teller ikke som feil.",
+		action: "Hopp over",
 	},
 	problem: {
 		title: "Forkaste oppgaven?",
@@ -86,7 +93,7 @@ export function AbortTurnBody({
 				</h2>
 				<p className="mt-1.5 text-xs text-muted-foreground" data-testid="abort-turn-line">
 					{copy.line}
-					{busy && mode !== "turn" ? " Svaret agenten jobber med, stoppes også." : ""}
+					{busy && mode !== "turn" && mode !== "skip" ? " Svaret agenten jobber med, stoppes også." : ""}
 				</p>
 				<div className="mt-4 flex justify-end gap-2">
 					<button
@@ -101,8 +108,17 @@ export function AbortTurnBody({
 						type="button"
 						data-testid="abort-turn-confirm"
 						onClick={onConfirm}
-						// Destructive red — the app's established destructive pair.
-						className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20"
+						// The skip is the one non-destructive confirm: focused on
+						// open, so Enter confirms (a focused button in a dialog
+						// keeps its native Enter — enter-submits) and the answer
+						// form underneath never sees it.
+						autoFocus={mode === "skip"}
+						className={
+							mode === "skip"
+								? "rounded-sm bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-colors hover:bg-primary/90"
+								: // Destructive red — the app's established destructive pair.
+									"rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20"
+						}
 					>
 						{copy.action}
 					</button>

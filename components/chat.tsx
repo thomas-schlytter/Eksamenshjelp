@@ -469,6 +469,10 @@ export function Chat({
 	const confirmAbort = useCallback(
 		(mode: AbortMode) => {
 			setAbortAsk(null);
+			if (mode === "skip") {
+				skipNowRef.current();
+				return;
+			}
 			if (mode === "turn") {
 				abortInFlightTurn();
 				return;
@@ -1348,12 +1352,20 @@ export function Chat({
 	 * and not the Esc dismissal (silent, the agent waits): the skip is sent
 	 * like any answer, so the agent simply moves on, and it counts as no
 	 * evidence at all ({kind, dismissed, skipped} is all the model sees). */
-	const skipQuestion = () => {
+	const skipNow = () => {
 		// localStream: the posing turn has not settled, the answer POST would
 		// be refused (the dock disables the button and says "Et øyeblikk…").
 		if (!pending || compacting || localStream) return;
 		const question = (pending.input as { question?: string } | null)?.question ?? "";
 		submitPendingAnswer(dismissedAnswer(toolQuestionKind(pending.tool), question, { reason: "skipped", tool: pending.tool }));
+	};
+	const skipNowRef = useRef(skipNow);
+	skipNowRef.current = skipNow;
+	// «Hopp over» asks first (owner 03.12.2026): «Hoppe over spørsmålet?»
+	// in the Esc dialog's frame; the confirm runs skipNow.
+	const skipQuestion = () => {
+		if (!pending || compacting || localStream) return;
+		setAbortAsk("skip");
 	};
 
 	/* "SPØR AGENTEN" (2026-11, owner: "sette det på vent for å snakke med
